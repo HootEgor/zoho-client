@@ -42,6 +42,12 @@ type ZohoOrder struct {
 	RecipientCityId    string          `json:"A4ec4d0d585096ba020b4400761a90d5f,omitempty"`
 	PostTerminal       string          `json:"A6994cbefd0422b84c177176fa76fd602,omitempty"`
 	PostType           string          `json:"Post_type,omitempty"`
+	// RecipientName, RecipientPhone and RecipientEmail («ФИО / Телефон / E-mail получателя») come
+	// from the OpenCart order, not from the Contact: an upserted Contact matched by email or phone
+	// may carry someone else's name, and these fields go onto the waybill.
+	RecipientName  string `json:"A0887ffac4e3b73fb6168af580709fd74,omitempty"`
+	RecipientPhone string `json:"A737a105054835f9641fb492dda0c26c3,omitempty"`
+	RecipientEmail string `json:"A4fe667f6f70c0892ac7e10ed209260b8,omitempty"`
 	// PaymentForm is the «Форма оплати» picklist, resolved from oc_order.payment_code.
 	PaymentForm string `json:"A67009337d06a87048a5191c37c024082,omitempty"`
 	// PosID is the Tranzzo checkout id of the cash register that takes the payment.

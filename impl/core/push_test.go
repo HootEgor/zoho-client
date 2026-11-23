@@ -44,6 +44,12 @@ type fakeZoho struct {
 	updatedOrder       entity.ZohoOrder
 	staleRows          []string
 	createPaymentCalls int
+	createdOrder       entity.ZohoOrder
+
+	// contactID is what CreateContact resolves to ("contact-1" when empty); contactSent records
+	// the details it was asked to upsert.
+	contactID   string
+	contactSent entity.ClientDetails
 
 	// currentRows is what GetOrder reports the Sales Order holding; getOrderErr fails the read.
 	currentRows []entity.ZohoOrderedItemRow
@@ -57,10 +63,17 @@ func (f *fakeZoho) GetOrder(id string) (*entity.ZohoOrderRecord, error) {
 	return &entity.ZohoOrderRecord{ID: id, OrderedItems: f.currentRows}, nil
 }
 
-func (f *fakeZoho) CreateContact(*entity.ClientDetails) (string, error) { return "contact-1", nil }
+func (f *fakeZoho) CreateContact(c *entity.ClientDetails) (string, error) {
+	f.contactSent = *c
+	if f.contactID != "" {
+		return f.contactID, nil
+	}
+	return "contact-1", nil
+}
 
-func (f *fakeZoho) CreateOrder(entity.ZohoOrder) (string, string, error) {
+func (f *fakeZoho) CreateOrder(order entity.ZohoOrder) (string, string, error) {
 	f.createOrderCalls++
+	f.createdOrder = order
 	return "NEW-ZOHO-ID", "2026-07-14T10:00:00+02:00", nil
 }
 

@@ -235,11 +235,27 @@ type ClientDetails struct {
 	Street    string `json:"street" bson:"street"`
 	TaxId     string `json:"tax_id" bson:"tax_id"`
 	GroupId   int64  `json:"group_id" bson:"group_id"`
+	// ShippingFirstName and ShippingLastName name the recipient from the order's delivery
+	// address, who may differ from the customer placing it.
+	ShippingFirstName string `json:"shipping_first_name,omitempty" bson:"shipping_first_name,omitempty"`
+	ShippingLastName  string `json:"shipping_last_name,omitempty" bson:"shipping_last_name,omitempty"`
+}
+
+// RecipientName returns the delivery-address name, falling back to the customer's own when the
+// order carries none.
+func (c *ClientDetails) RecipientName() string {
+	name := strings.TrimSpace(c.ShippingFirstName + " " + c.ShippingLastName)
+	if name == "" {
+		name = strings.TrimSpace(c.FirstName + " " + c.LastName)
+	}
+	return name
 }
 
 func (c *ClientDetails) TrimSpaces() {
 	c.FirstName = strings.TrimSpace(c.FirstName)
 	c.LastName = strings.TrimSpace(c.LastName)
+	c.ShippingFirstName = strings.TrimSpace(c.ShippingFirstName)
+	c.ShippingLastName = strings.TrimSpace(c.ShippingLastName)
 	c.Email = strings.TrimSpace(c.Email)
 	c.Phone = strings.TrimSpace(c.Phone)
 	c.Country = strings.TrimSpace(c.Country)

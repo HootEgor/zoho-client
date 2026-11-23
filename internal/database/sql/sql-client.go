@@ -681,6 +681,8 @@ func (s *MySql) scanOrderFromRows(rows *sql.Rows) (*entity.CheckoutParams, strin
 		&client.LastName,
 		&client.Email,
 		&client.Phone,
+		&client.ShippingFirstName,
+		&client.ShippingLastName,
 		&client.GroupId,
 		&customField,
 		&client.Country,

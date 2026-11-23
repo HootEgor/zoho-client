@@ -731,6 +731,9 @@ func (c *Core) buildZohoOrder(oc *entity.CheckoutParams, contactID string) (enti
 		RecipientCityId:    recipientCityId(oc.ClientDetails),
 		PostTerminal:       oc.PostTerminal,
 		PostType:           c.site.PostType(oc.ShippingCode, oc.ShippingMethod),
+		RecipientName:      oc.ClientDetails.RecipientName(),
+		RecipientPhone:     entity.UsablePhone(oc.ClientDetails.Phone),
+		RecipientEmail:     oc.ClientDetails.Email,
 		PaymentForm:        c.paymentForm(oc),
 		PosID:              oc.PosID,
 	}, chunkedItems

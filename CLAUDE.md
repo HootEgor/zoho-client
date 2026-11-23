@@ -391,6 +391,14 @@ docs/                       # API documentation (apiv1.md, config.md)
 - Before that, `entity.UsablePhone` drops a phone that is a checkout input mask
   (`+48 ___ ___ ___`) or has fewer than 7 digits, so such a contact goes out on email alone.
 
+**Recipient fields («ФИО / Телефон / E-mail получателя»)**
+- `buildZohoOrder` fills them from the OpenCart order — name from `shipping_firstname/lastname`
+  (empty → the customer's), phone (`UsablePhone`) and email — on create and on re-push. They go
+  onto the waybill, so they must not come from the Contact: the upsert matches by Email/Phone and
+  may land on a record carrying someone else's name (order 18334, Tee231f84).
+- In Zoho the workflow `sync_NP_fields` runs on every create/edit and touches these fields; if it
+  copies them from the Contact unconditionally it overwrites what we send.
+
 **B2B Orders**
 - Identified by `customer_group_id` via `SiteSettings.IsB2B()` (config `site.b2b_group_ids`)
 - Skipped from Zoho sync but marked with `zoho_id = "[B2B]"`

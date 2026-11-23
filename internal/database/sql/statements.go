@@ -70,6 +70,8 @@ func (s *MySql) orderColumns() string {
 		"lastname",
 		"email",
 		"telephone",
+		"shipping_firstname",
+		"shipping_lastname",
 		"customer_group_id",
 		"custom_field",
 		"shipping_country",
