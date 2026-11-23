@@ -48,6 +48,10 @@ type Repository interface {
 	GetOrdersPendingPaymentUpdate() ([]*entity.CheckoutParams, error)
 	GetOrderZohoId(orderId int64) (string, error)
 
+	// Cash register (site.features.cash_register only).
+	GetOrdersPendingPos() ([]sql.PendingPosOrder, error)
+	SetOrderZohoPosId(orderId int64, posId string) error
+
 	// Ping reports whether the OpenCart database is reachable, for the status report.
 	Ping() error
 	PoolStats() string
@@ -75,6 +79,8 @@ type Zoho interface {
 	UpdateOrderItemRows(orderID string, rows []entity.OrderedItemPatch) (modifiedTime string, err error)
 	CreatePayment(payment entity.ZohoPayment) (string, error)
 	UpdatePaymentStatus(id, status string) error
+	FindFOPByCheckoutID(checkoutID string) (string, error)
+	UpdateOrderPos(orderID string, pos entity.ZohoOrderPos) (modifiedTime string, err error)
 
 	// TokenStatus reports the cached OAuth token's expiry without forcing a refresh, so a status
 	// report never spends a Zoho API call.
@@ -122,6 +128,10 @@ type Core struct {
 	keysMu             sync.RWMutex
 	log                *slog.Logger
 	stopCh             chan struct{}
+
+	// fops caches FOPs record ids by Tranzzo checkout id; only hits are cached.
+	fops   map[string]string
+	fopsMu sync.Mutex
 
 	// orderSync records what the last completed pass of the poller did. Written by the poll
 	// goroutine, read by the status report from an HTTP or Telegram goroutine.
@@ -258,6 +268,9 @@ func (c *Core) Start() {
 				if c.site.Payments && !c.dryRun {
 					c.ProcessPendingPayments()
 					c.ProcessPaymentUpdates()
+				}
+				if c.site.CashRegister && !c.dryRun {
+					c.ProcessPosUpdates()
 				}
 			}
 

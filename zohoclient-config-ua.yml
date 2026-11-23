@@ -79,6 +79,15 @@ site:
     payments: true
     customer_sync: false
     b2b: false
+    # Sends the Tranzzo checkout id of the register ruleta stamped on the order (oc_order.register_id
+    # -> cr_history/cr_register.merchant) as Sales_Orders.posId, with the FOPs record whose
+    # Tranzzo_checkout_id matches. The register is assigned when the customer goes to pay, which can
+    # be after the order reached Zoho; such orders get posId/FOP on a later pass. Turning this on
+    # also fills orders already in Zoho, as far back as lookback_days.
+    cash_register: true
+  # ruleta's mysql.cr_prefix.
+  cash_register:
+    prefix: cr_
   # wfsync does not run against this shop: its payments are processed inside OpenCart by Tranzzo.
   # The module writes the SAME wf_payment_* columns, but in its own vocabulary --
   # init | auth | capture | void -- so the source is what tells this service how to read them.
@@ -183,6 +192,13 @@ zoho:
     canceled: Скасовано
     refunded: Відшкодовано
     error: Помилка операції
+  # oc_order.payment_code -> «Форма оплати» (A67009337d06a87048a5191c37c024082), spelled as the old
+  # UA site writes it. A code missing here leaves the field empty and logs a warning. For cash on
+  # delivery the FOP is set by the Zoho rule for «Готівка (накладений платіж)», not by posId.
+  payment_forms:
+    tranzzo_multi: Онлайн оплата
+    cod: Готівка (накладений платіж)
+    bank_transfer: Безготівка (платіж за реквізитами IBAN)
 prod_repo:
   login: ${REPO_LOGIN}
   password: ${REPO_PASSWORD}

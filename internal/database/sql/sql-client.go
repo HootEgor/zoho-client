@@ -93,6 +93,18 @@ func NewSQLClient(conf *config.Config, site *config.SiteSettings, log *slog.Logg
 		}
 	}
 
+	// register_id belongs to the ruleta service, which creates it with this exact definition; it is
+	// created here too only so a deploy that starts this service first does not break reads.
+	// zoho_pos_id records the posId last written to the Sales Order.
+	if site.CashRegister {
+		if err = sdb.addColumnIfNotExists("order", "register_id", "VARCHAR(64) NOT NULL DEFAULT ''"); err != nil {
+			return nil, err
+		}
+		if err = sdb.addColumnIfNotExists("order", "zoho_pos_id", "VARCHAR(128) NOT NULL DEFAULT ''"); err != nil {
+			return nil, err
+		}
+	}
+
 	// Payment sync columns. A site that does not sync payments never reads or writes any of them,
 	// so nothing is created there — see orderColumns(), which also drops the wf_* columns from
 	// every SELECT.
@@ -623,6 +635,12 @@ func (s *MySql) addOrderData(orderId int64, order *entity.CheckoutParams) (*enti
 	if err != nil {
 		return nil, fmt.Errorf("get post terminal: %w", err)
 	}
+	if s.site.CashRegister {
+		order.PosID, err = s.OrderPosId(orderId)
+		if err != nil {
+			return nil, fmt.Errorf("get pos id: %w", err)
+		}
+	}
 
 	return order, nil
 }
@@ -685,7 +703,7 @@ func (s *MySql) scanOrderFromRows(rows *sql.Rows) (*entity.CheckoutParams, strin
 			&order.PaymentSessionId,
 		)
 	}
-	dest = append(dest, &order.ShippingCode, &order.ShippingMethod)
+	dest = append(dest, &order.ShippingCode, &order.ShippingMethod, &order.PaymentCode)
 
 	if err := rows.Scan(dest...); err != nil {
 		return nil, "", err
@@ -1054,4 +1072,64 @@ func (s *MySql) UpdateOrderWithTransaction(data OrderUpdateTransaction) error {
 	}
 
 	return nil
+}
+
+// OrderPosId returns the Tranzzo checkout id (merchant) of the cash register ruleta assigned to the
+// order, or "" while none is assigned.
+func (s *MySql) OrderPosId(orderId int64) (string, error) {
+	stmt, err := s.stmtSelectOrderPosId()
+	if err != nil {
+		return "", err
+	}
+	var posId string
+	err = stmt.QueryRow(orderId).Scan(&posId)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(posId), nil
+}
+
+// PendingPosOrder is an order already in Zoho whose cash register has not been sent there yet.
+type PendingPosOrder struct {
+	OrderId int64
+	ZohoId  string
+	PosId   string
+}
+
+// GetOrdersPendingPos returns orders inside the lookback window that have a register with a merchant
+// assigned and a Sales Order in Zoho, but no posId recorded as sent.
+func (s *MySql) GetOrdersPendingPos() ([]PendingPosOrder, error) {
+	stmt, err := s.stmtSelectOrdersPendingPos()
+	if err != nil {
+		return nil, err
+	}
+	from := time.Now().AddDate(0, 0, -s.site.LookbackDays)
+	rows, err := stmt.Query(from)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var orders []PendingPosOrder
+	for rows.Next() {
+		var o PendingPosOrder
+		if err = rows.Scan(&o.OrderId, &o.ZohoId, &o.PosId); err != nil {
+			return nil, err
+		}
+		orders = append(orders, o)
+	}
+	return orders, rows.Err()
+}
+
+// SetOrderZohoPosId records the posId written to the order's Sales Order.
+func (s *MySql) SetOrderZohoPosId(orderId int64, posId string) error {
+	stmt, err := s.stmtUpdateOrderZohoPosId()
+	if err != nil {
+		return err
+	}
+	_, err = stmt.Exec(posId, orderId)
+	return err
 }

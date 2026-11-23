@@ -42,6 +42,24 @@ type ZohoOrder struct {
 	RecipientCityId    string          `json:"A4ec4d0d585096ba020b4400761a90d5f,omitempty"`
 	PostTerminal       string          `json:"A6994cbefd0422b84c177176fa76fd602,omitempty"`
 	PostType           string          `json:"Post_type,omitempty"`
+	// PaymentForm is the «Форма оплати» picklist, resolved from oc_order.payment_code.
+	PaymentForm string `json:"A67009337d06a87048a5191c37c024082,omitempty"`
+	// PosID is the Tranzzo checkout id of the cash register that takes the payment.
+	PosID string `json:"posId,omitempty"`
+	// FOP is the FOPs record whose Tranzzo_checkout_id equals PosID.
+	FOP *ZohoLookup `json:"FOP,omitempty"`
+}
+
+// ZohoLookup is a lookup field value: the id of the referenced record.
+type ZohoLookup struct {
+	ID string `json:"id"`
+}
+
+// ZohoOrderPos updates only the cash-register fields of an existing Sales Order, for an order whose
+// register was assigned after it reached Zoho.
+type ZohoOrderPos struct {
+	PosID string      `json:"posId"`
+	FOP   *ZohoLookup `json:"FOP,omitempty"`
 }
 
 type ContactName struct {

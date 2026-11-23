@@ -158,6 +158,7 @@ func (c *Core) processOrder(order *entity.CheckoutParams, existingZohoId string,
 	infoTag := "order created"
 	var err error
 	isUpdate := zohoOrderExists(existingZohoId)
+	posSent := false
 	if !isB2B {
 		zohoOrder, chunkedItems := c.buildZohoOrder(order, contactID)
 		log = log.With(slog.Float64("grand_total", zohoOrder.GrandTotal))
@@ -170,6 +171,12 @@ func (c *Core) processOrder(order *entity.CheckoutParams, existingZohoId string,
 
 			zohoOrder.Subject += " !"
 		}
+
+		// A failed lookup still sends posId, but leaves zoho_pos_id unset so the pending pass
+		// retries the FOP.
+		var fopErr error
+		zohoOrder.FOP, fopErr = c.fopLookup(log, order.PosID)
+		posSent = fopErr == nil
 
 		// Dry-run stops here: everything up to and including building the payload has run, so
 		// polling, validation, product resolution and the money arithmetic are all exercised, but
@@ -188,6 +195,9 @@ func (c *Core) processOrder(order *entity.CheckoutParams, existingZohoId string,
 			// Zoho owns the status once the order exists; re-stamping "new" would undo a manager's
 			// move, and the webhook would then carry it back into OpenCart.
 			zohoOrder.Status = ""
+			// Likewise «Форма оплати»: a manager may have changed it since (a customer switching to
+			// cash on delivery by phone). posId/FOP stay, they are the shop's record of the payment.
+			zohoOrder.PaymentForm = ""
 			// The rows the order holds now are replaced, not added to. Without their ids the
 			// update cannot remove them, so it does not go ahead.
 			current, err := c.zoho.GetOrder(existingZohoId)
@@ -233,6 +243,13 @@ func (c *Core) processOrder(order *entity.CheckoutParams, existingZohoId string,
 	} else if zohoModifiedTime != "" {
 		log.With(slog.String("zoho_modified_time", zohoModifiedTime)).
 			Warn("could not parse Zoho Modified_Time")
+	}
+
+	// Recorded so ProcessPosUpdates does not send the same posId again.
+	if posSent && order.PosID != "" {
+		if err := c.repo.SetOrderZohoPosId(order.OrderId, order.PosID); err != nil {
+			log.With(sl.Err(err)).Warn("store zoho_pos_id failed")
+		}
 	}
 
 	// Save order version to MongoDB
@@ -713,6 +730,8 @@ func (c *Core) buildZohoOrder(oc *entity.CheckoutParams, contactID string) (enti
 		RecipientCityId:    recipientCityId(oc.ClientDetails),
 		PostTerminal:       oc.PostTerminal,
 		PostType:           c.site.PostType(oc.ShippingCode, oc.ShippingMethod),
+		PaymentForm:        c.paymentForm(oc),
+		PosID:              oc.PosID,
 	}, chunkedItems
 }
 

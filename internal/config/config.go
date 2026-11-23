@@ -88,7 +88,15 @@ type Config struct {
 			CustomerSync *bool `yaml:"customer_sync"`
 			// B2B covers customer_group_id routing and the Zoho Deals/Goods modules.
 			B2B *bool `yaml:"b2b"`
+			// CashRegister sends the Tranzzo checkout id of the register the ruleta service
+			// assigned to an order (oc_order.register_id) to Zoho as posId, with its FOP.
+			CashRegister *bool `yaml:"cash_register"`
 		} `yaml:"features"`
+		// CashRegister locates the ruleta service's tables in the shop database.
+		CashRegister struct {
+			// Prefix of ruleta's own tables (cr_register, cr_history); ruleta's mysql.cr_prefix.
+			Prefix string `yaml:"prefix" env-default:""`
+		} `yaml:"cash_register"`
 		// Payments configures where the payment facts this shop syncs to Zoho come from. It is
 		// read only when Features.Payments is on; the feature flag decides *whether* payments
 		// are synced, this decides *from where*.
@@ -131,6 +139,8 @@ type Config struct {
 		PostTypes map[string]string `yaml:"post_types"`
 		// PaymentStatuses maps a logical payment state to the Zoho Payments status picklist.
 		PaymentStatuses map[string]string `yaml:"payment_statuses"`
+		// PaymentForms maps oc_order.payment_code to the Sales Order «Форма оплати» picklist.
+		PaymentForms map[string]string `yaml:"payment_forms"`
 	} `yaml:"zoho"`
 	ProdRepo struct {
 		Login    string `yaml:"login" env-default:""`

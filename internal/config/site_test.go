@@ -167,6 +167,13 @@ func TestSiteSettings_ValidationErrors(t *testing.T) {
 			wantErr: "zoho.payment_statuses is missing key",
 		},
 		{
+			name: "cash register prefix that is not an identifier",
+			mutate: func(c *Config) {
+				c.Site.CashRegister.Prefix = "cr_; DROP"
+			},
+			wantErr: "site.cash_register.prefix",
+		},
+		{
 			name: "unknown payment source while payments are on",
 			mutate: func(c *Config) {
 				c.Site.Payments.Source = "stripe"

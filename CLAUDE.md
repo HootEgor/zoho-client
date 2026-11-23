@@ -300,6 +300,17 @@ docs/                       # API documentation (apiv1.md, config.md)
   module looks at the order at all (`applyZohoPaymentState()` reads `wf_payment_*` exactly there,
   with no polling in between).
 
+**Cash register → posId / FOP (UA shop, `site.features.cash_register`)**
+- The ruleta service stamps `oc_order.register_id` (register GUID) when the payment module asks for
+  a register. `posId` is that register's Tranzzo checkout id: latest `cr_history.merchant`, else
+  `cr_register.merchant` (prefix `site.cash_register.prefix`). `FOP` is the FOPs record whose
+  `Tranzzo_checkout_id` equals it (`ZohoService.FindFOPByCheckoutID`, cached in `Core.fops`).
+- The register often arrives after the create, so `ProcessPosUpdates` PUTs posId/FOP onto orders
+  already in Zoho and records `oc_order.zoho_pos_id`. A failed FOP lookup leaves `zoho_pos_id`
+  empty so it is retried; a definitive miss is recorded (warned).
+- «Форма оплати» comes from `zoho.payment_forms` (payment_code → picklist), set on create only:
+  the update path clears it, like `Status`.
+
 **Money Handling**
 - OpenCart stores prices in cents (int64)
 - Conversion: `float64(value) / 100.0` (see `roundInt()`)

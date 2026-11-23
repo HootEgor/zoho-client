@@ -114,7 +114,8 @@ Defaults live in `config.DefaultSiteSettings()`, which is also what the tests bu
 | `b2b_group_ids` | `[6,16,18,19]` | Customer groups routed to Deals; `[]` means none |
 | `customer_categories` | see template | `customer_group_id` → Zoho `customer_category` |
 | `total_codes` | identity | logical total → `oc_order_total.code`; **merged**, list only what differs |
-| `features.*` | all `true` | Optional subsystems, below |
+| `features.*` | `true`, except `cash_register` | Optional subsystems, below |
+| `cash_register.prefix` | `cr_` | Table prefix of the ruleta service (its `mysql.cr_prefix`) |
 | `payments.source` | `wfsync` | Where payment facts are read from, below |
 | `shipping_code_map` | see template | shipping module code → logical post-type key |
 
@@ -128,6 +129,7 @@ tables that subsystem owns, so a shop that lacks them runs cleanly.
 | `features.payments` | `wf_payment_*` and `zoho_payment_*` columns are neither created nor selected; the payment pollers do not start; no Zoho Payments record is made. `zoho.payment_statuses` is then not required. |
 | `features.customer_sync` | the customer poller does not start; `oc_customer.zoho_id` is not created. |
 | `features.b2b` | no customer group counts as B2B, so no order is marked `[B2B]`; the `/zoho/webhook/b2b` route is not registered. |
+| `features.cash_register` | (**off by default**) `posId` / `FOP` are not sent; `oc_order.register_id` and `zoho_pos_id` are neither created nor read. When on, the Tranzzo checkout id of the register ruleta stamped on the order (`register_id` → latest `cr_history.merchant`, else `cr_register.merchant`) goes out as `posId`, and the FOPs record with that `Tranzzo_checkout_id` as `FOP`. An order that reached Zoho before it had a register gets both on a later poll pass (`ProcessPosUpdates`), within `lookback_days`; `zoho_pos_id` records what was sent. |
 | `smartsender.enabled` | the SmartSender poller and Zoho Functions client are not built. |
 
 ### Payment source
@@ -215,6 +217,7 @@ fixed in `entity/zoho-order.go`.
 | `order_status_aliases` | none | extra Zoho `Status` name → `order_status_id`, **inbound only** |
 | `post_types` | see template | logical post-type key → `Post_type` picklist |
 | `payment_statuses` | see template | logical payment state → Payments status picklist |
+| `payment_forms` | none | `oc_order.payment_code` → «Форма оплати» picklist; an unlisted code leaves the field empty (warned once the map is non-empty) |
 
 `order_status_map` is used in **both** directions, and they are not symmetric:
 

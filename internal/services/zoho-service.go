@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"sync"
 	"time"
 	"zohoclient/entity"
@@ -548,6 +549,63 @@ func (s *ZohoService) GetOrder(orderID string) (*entity.ZohoOrderRecord, error) 
 	return &resp.Data[0], nil
 }
 
+// FindFOPByCheckoutID returns the id of the FOPs record whose Tranzzo_checkout_id equals
+// checkoutID, or "" when there is none.
+// Ref: https://www.zoho.com/crm/developer/docs/api/v8/search-records.html
+func (s *ZohoService) FindFOPByCheckoutID(checkoutID string) (string, error) {
+	if checkoutID == "" {
+		return "", nil
+	}
+	// The search criteria grammar reserves parentheses, commas, colons and the backslash.
+	if strings.ContainsAny(checkoutID, `(),:\`) {
+		return "", fmt.Errorf("checkout id %q is not searchable", checkoutID)
+	}
+	query := url.Values{
+		"criteria": {fmt.Sprintf("(Tranzzo_checkout_id:equals:%s)", checkoutID)},
+		"fields":   {"id"},
+	}
+	body, status, err := s.sendQuery(http.MethodGet, nil, query, "FOPs", "search")
+	if err != nil {
+		return "", err
+	}
+	// Search answers a miss with 204 and no body.
+	if status == http.StatusNoContent {
+		return "", nil
+	}
+	if status < 200 || status >= 300 {
+		return "", fmt.Errorf("zoho api: %d %s: %s", status, http.StatusText(status), string(body))
+	}
+	var resp struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err = json.Unmarshal(body, &resp); err != nil {
+		return "", fmt.Errorf("decode FOPs search: %w", err)
+	}
+	if len(resp.Data) == 0 {
+		return "", nil
+	}
+	return resp.Data[0].ID, nil
+}
+
+// UpdateOrderPos writes posId and FOP onto an existing Sales Order, leaving every other field as
+// it is. Returns the record's new Modified_Time.
+func (s *ZohoService) UpdateOrderPos(orderID string, pos entity.ZohoOrderPos) (string, error) {
+	item, err := s.writeRecord(http.MethodPut, records(pos), "Sales_Orders", orderID)
+	if err != nil {
+		return "", err
+	}
+	if item.Status != "success" {
+		return "", formatZohoError("order pos not updated", item)
+	}
+	details, err := extractRecordDetails(item)
+	if err != nil {
+		return "", err
+	}
+	return details.ModifiedTime, nil
+}
+
 // UpdateOrderItemRows updates existing Ordered_Items rows in place, matched by their subform row
 // id. Rows not listed are left untouched — Zoho only removes a row when it is sent with
 // "_delete": null, and only appends when a row arrives without an id.
@@ -614,6 +672,11 @@ func (s *ZohoService) writeRecord(method string, payload any, pathSegments ...st
 // that body is the only place the error code lives.
 // Ref: https://www.zoho.com/crm/developer/docs/api/v8/api-limits.html
 func (s *ZohoService) send(method string, body []byte, pathSegments ...string) ([]byte, int, error) {
+	return s.sendQuery(method, body, nil, pathSegments...)
+}
+
+// sendQuery is send with URL query parameters.
+func (s *ZohoService) sendQuery(method string, body []byte, query url.Values, pathSegments ...string) ([]byte, int, error) {
 	if err := s.RefreshToken(); err != nil {
 		return nil, 0, err
 	}
@@ -626,6 +689,9 @@ func (s *ZohoService) send(method string, body []byte, pathSegments ...string) (
 	fullURL, err := buildURL(crmUrl, segments...)
 	if err != nil {
 		return nil, 0, err
+	}
+	if len(query) > 0 {
+		fullURL += "?" + query.Encode()
 	}
 
 	req, err := http.NewRequest(method, fullURL, bytes.NewBuffer(body))

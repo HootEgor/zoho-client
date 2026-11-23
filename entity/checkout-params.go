@@ -53,6 +53,12 @@ type CheckoutParams struct {
 	Comment        string    `json:"comment,omitempty" bson:"comment,omitempty"`
 	ShippingCode   string    `json:"shipping_code,omitempty" bson:"shipping_code,omitempty"`
 	ShippingMethod string    `json:"shipping_method,omitempty" bson:"shipping_method,omitempty"`
+	// PaymentCode is oc_order.payment_code, the OpenCart payment module the customer chose.
+	PaymentCode string `json:"payment_code,omitempty" bson:"payment_code,omitempty"`
+	// PosID is the Tranzzo checkout id (cr_register.merchant) of the cash register ruleta stamped on
+	// the order as oc_order.register_id. Empty until the payment module asks for a register, and
+	// always empty on a shop without site.features.cash_register.
+	PosID string `json:"pos_id,omitempty" bson:"pos_id,omitempty"`
 
 	// Payment data populated from wfsync columns in oc_order table.
 	// wfsync is an external service that writes Stripe webhook data into OpenCart.

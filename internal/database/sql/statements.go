@@ -92,7 +92,7 @@ func (s *MySql) orderColumns() string {
 			"wf_payment_session",
 		)
 	}
-	cols = append(cols, "shipping_code", "shipping_method")
+	cols = append(cols, "shipping_code", "shipping_method", "payment_code")
 	return strings.Join(cols, ",\n\t\t\t")
 }
 
@@ -320,4 +320,48 @@ func (s *MySql) stmtSelectOrderSimpleFields() (*sql.Stmt, error) {
 		s.prefix,
 	)
 	return s.prepareStmt("selectOrderSimpleFields", query)
+}
+
+// posIdExpr resolves the Tranzzo checkout id of the register stamped on oc_order row o. ruleta
+// serves the payment from the register's latest cr_history snapshot, so that row wins; cr_register
+// covers a register with no history yet.
+func (s *MySql) posIdExpr() string {
+	return fmt.Sprintf(
+		`COALESCE(
+			(SELECT h.merchant FROM %[1]shistory h WHERE h.register_id = o.register_id
+			 ORDER BY h.history_id DESC LIMIT 1),
+			(SELECT r.merchant FROM %[1]sregister r WHERE r.register_id = o.register_id),
+			'')`,
+		s.site.CashRegisterPrefix,
+	)
+}
+
+func (s *MySql) stmtSelectOrderPosId() (*sql.Stmt, error) {
+	query := fmt.Sprintf(
+		`SELECT %s FROM %sorder o WHERE o.order_id = ? AND o.register_id != ''`,
+		s.posIdExpr(), s.prefix,
+	)
+	return s.prepareStmt("selectOrderPosId", query)
+}
+
+// stmtSelectOrdersPendingPos finds orders already in Zoho whose register was assigned but not yet
+// sent there. Sentinel zoho_ids ("[B2B]", "[SKIP]", "[ERR]") all start with a bracket. A register
+// that resolves to no merchant is filtered here, not in Go, or such orders would hold the LIMIT.
+func (s *MySql) stmtSelectOrdersPendingPos() (*sql.Stmt, error) {
+	query := fmt.Sprintf(
+		`SELECT o.order_id, o.zoho_id, %s AS pos_id
+		 FROM %sorder o
+		 WHERE o.register_id != '' AND o.zoho_pos_id = ''
+		 	AND o.zoho_id != '' AND o.zoho_id NOT LIKE '[%%'
+		 	AND o.date_added >= ?
+		 HAVING pos_id != ''
+		 LIMIT 10`,
+		s.posIdExpr(), s.prefix,
+	)
+	return s.prepareStmt("selectOrdersPendingPos", query)
+}
+
+func (s *MySql) stmtUpdateOrderZohoPosId() (*sql.Stmt, error) {
+	query := fmt.Sprintf(`UPDATE %sorder SET zoho_pos_id = ? WHERE order_id = ?`, s.prefix)
+	return s.prepareStmt("updateOrderZohoPosId", query)
 }

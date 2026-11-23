@@ -170,3 +170,31 @@ func TestPLStatusMapCoversTheZohoPicklist(t *testing.T) {
 		}
 	}
 }
+
+// The UA shop's payment modules must each land on a «Форма оплати» value, and the cash register
+// feature must be on there: without it no UA order carries posId or FOP.
+func TestUAConfigCashRegisterAndPaymentForms(t *testing.T) {
+	path := filepath.Join("..", "..", "zohoclient-config-ua.yml")
+	if _, err := os.Stat(path); err != nil {
+		t.Skip("zohoclient-config-ua.yml not present")
+	}
+	c := &Config{}
+	if err := readForTest(path, c); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	site, err := c.SiteSettings()
+	if err != nil {
+		t.Fatalf("SiteSettings() = %v", err)
+	}
+	if !site.CashRegister {
+		t.Error("features.cash_register is off")
+	}
+	if site.CashRegisterPrefix != "cr_" {
+		t.Errorf("cash_register.prefix = %q, want cr_", site.CashRegisterPrefix)
+	}
+	for _, code := range []string{"tranzzo_multi", "cod"} {
+		if form, ok := site.PaymentForm(code); !ok || form == "" {
+			t.Errorf("payment_forms has no value for %q", code)
+		}
+	}
+}

@@ -83,6 +83,9 @@ type SiteSettings struct {
 	PaymentSource string
 	CustomerSync  bool
 	B2B           bool
+	// CashRegister enables posId / FOP on Sales Orders; CashRegisterPrefix names ruleta's tables.
+	CashRegister       bool
+	CashRegisterPrefix string
 
 	ZohoLocation    string
 	ZohoOrderSource string
@@ -96,6 +99,7 @@ type SiteSettings struct {
 	orderStatusAlias map[string]int
 	postTypes        map[string]string
 	paymentStatus    map[string]string
+	paymentForms     map[string]string
 }
 
 // DefaultSiteSettings returns the settings the service behaved by before any of this was
@@ -154,6 +158,8 @@ func DefaultSiteSettings() *SiteSettings {
 		PaymentSource: PaymentSourceWfsync,
 		CustomerSync:  true,
 		B2B:           true,
+
+		CashRegisterPrefix: "cr_",
 
 		ZohoLocation:    "Польша",
 		ZohoOrderSource: "OpenCart",
@@ -283,6 +289,12 @@ func (c *Config) SiteSettings() (*SiteSettings, error) {
 	if site.Features.B2B != nil {
 		s.B2B = *site.Features.B2B
 	}
+	if site.Features.CashRegister != nil {
+		s.CashRegister = *site.Features.CashRegister
+	}
+	if site.CashRegister.Prefix != "" {
+		s.CashRegisterPrefix = site.CashRegister.Prefix
+	}
 
 	z := c.Zoho
 	if z.Location != "" {
@@ -314,6 +326,9 @@ func (c *Config) SiteSettings() (*SiteSettings, error) {
 	}
 	if z.PaymentStatuses != nil {
 		s.paymentStatus = z.PaymentStatuses
+	}
+	if z.PaymentForms != nil {
+		s.paymentForms = z.PaymentForms
 	}
 
 	if err := s.validate(); err != nil {
@@ -385,6 +400,12 @@ func (s *SiteSettings) validate() error {
 	} {
 		if _, ok := s.postTypes[key]; !ok {
 			return fmt.Errorf("zoho.post_types is missing key %q", key)
+		}
+	}
+	// The prefix is spliced into SQL as an identifier.
+	for _, r := range s.CashRegisterPrefix {
+		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return fmt.Errorf("site.cash_register.prefix %q: only letters, digits and underscores", s.CashRegisterPrefix)
 		}
 	}
 	if s.Payments {
@@ -605,9 +626,23 @@ func (s *SiteSettings) LogValue() string {
 	}
 	return fmt.Sprintf(
 		"name=%s tz=%s lang=%d lookback=%dd limit=%d poll=%s statuses=[%s] currencies=[%s] "+
-			"payments=%t payment_source=%s customers=%t b2b=%t location=%s source=%s",
+			"payments=%t payment_source=%s customers=%t b2b=%t cash_register=%t payment_forms=%d location=%s source=%s",
 		s.Name, s.Location, s.LanguageID, s.LookbackDays, s.BatchLimit, s.PollInterval,
 		strings.Join(statuses, ","), strings.Join(s.Currencies, ","),
-		s.Payments, s.PaymentSource, s.CustomerSync, s.B2B, s.ZohoLocation, s.ZohoOrderSource,
+		s.Payments, s.PaymentSource, s.CustomerSync, s.B2B, s.CashRegister, len(s.paymentForms),
+		s.ZohoLocation, s.ZohoOrderSource,
 	)
+}
+
+// PaymentForm maps an oc_order.payment_code to the Sales Order «Форма оплати» picklist value. ok is
+// false for a code zoho.payment_forms does not list, and the field is then left out.
+func (s *SiteSettings) PaymentForm(paymentCode string) (form string, ok bool) {
+	form, ok = s.paymentForms[paymentCode]
+	return form, ok
+}
+
+// PaymentFormsConfigured reports whether zoho.payment_forms lists anything at all, so a shop that
+// never set it does not warn about every order.
+func (s *SiteSettings) PaymentFormsConfigured() bool {
+	return len(s.paymentForms) > 0
 }
