@@ -100,15 +100,22 @@ site:
   # Reading them with the Stripe map would write every live payment into Zoho as "Помилка операції".
   payments:
     source: tranzzo
-  # Same shipping modules as shop 1 (copied database), plus the one this shop actually ships with.
-  # The method name wins over this map, and "Нова Пошта" already resolves to the same key through
-  # the keyword rules -- this entry only covers a row whose name is empty.
+  # The method name wins over this map; this shop's Filterit names ("Відділення", "Поштомат",
+  # "Nova Post", "Global Post", …) match no keyword rule, so for them the code decides.
+  # Filterit on this shop (filterit_shipping, checked 2026-11-23): filterit0 = Нова пошта
+  # (filterit0 відділення, filterit1 поштомат, filterit2 кур'єр), filterit3 = доставка по світу
+  # (filterit0 Nova Post, filterit1 Укрпошта, filterit2 Global Post). filterit1/filterit2 groups
+  # do not exist here -- their entries are shop 1's meanings, kept from the copied database.
   shipping_code_map:
     novaposhta.novaposhta: nova_poshta_branch
+    filterit0.filterit0: nova_poshta_branch
+    filterit0.filterit1: nova_poshta_terminal
+    filterit0.filterit2: nova_poshta_courier
+    filterit3.filterit0: nova_poshta_eu
+    filterit3.filterit1: ukrposhta_intl
+    filterit3.filterit2: global_post
     filterit1.filterit0: inpost_courier
     filterit1.filterit1: inpost_terminal
-    filterit0.filterit2: inpost
-    filterit0.filterit0: dhl_courier
     filterit2.filterit0: dhl_courier
     filterit2.filterit1: dhl_courier
     dhl_country.dhl_country: dhl_courier
@@ -167,6 +174,9 @@ zoho:
     nova_poshta_courier: Нова Пошта (кур'єр)
     nova_poshta_eu: Нова Пошта (Європа)
     ukrposhta_intl: Укрпошта (міжнародна)
+    # Reached only through shipping_code_map (Filterit codes above), not the keyword rules.
+    nova_poshta_terminal: Нова Пошта (поштомат)
+    global_post: Global Post
   # Same Payments picklist as shop 1 -- all seven values exist in this Zoho org. All seven must be
   # listed whatever the source: startup validation rejects a partial map, because a missing key
   # resolves to an empty string and Zoho would take the record with no Status at all.
