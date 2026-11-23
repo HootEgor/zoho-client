@@ -94,3 +94,78 @@ func (c *Core) ProcessPosUpdates() {
 		log.With(slog.Bool("fop", fop != nil)).Info("order pos updated")
 	}
 }
+
+// assignRegister asks ruleta to pin a register to an order that has none yet, so its posId can go
+// out with the Sales Order whatever the payment method. A failure never holds the order back: it is
+// sent without posId and ProcessRegisterAssignments asks again on the next pass. Dry-run skips it,
+// since ruleta stamps the register onto the shop's order.
+func (c *Core) assignRegister(log *slog.Logger, order *entity.CheckoutParams) {
+	if c.registers == nil || !c.site.CashRegister || c.dryRun || order.PosID != "" {
+		return
+	}
+	a, err := c.registers.AssignRegister(order.OrderId)
+	if err != nil {
+		c.reportAssignFailure(log, order.OrderId, err)
+		return
+	}
+	c.clearAssignFailure(order.OrderId)
+	order.PosID = a.Merchant
+	log.With(
+		slog.String("register_id", a.RegisterID),
+		slog.String("register", a.Name),
+		slog.String("payment_method", a.PaymentMethod),
+		slog.String("pos_id", a.Merchant),
+	).Debug("ruleta register assigned")
+}
+
+// ProcessRegisterAssignments retries the ruleta assignment for orders already in Zoho without a
+// register. A success stamps oc_order.register_id, and ProcessPosUpdates then sends posId/FOP.
+func (c *Core) ProcessRegisterAssignments() {
+	if c.registers == nil {
+		return
+	}
+	orders, err := c.repo.GetOrdersPendingRegister()
+	if err != nil {
+		c.log.With(sl.Err(err)).Error("get orders pending register")
+		return
+	}
+	for _, o := range orders {
+		log := c.log.With(slog.Int64("order_id", o.OrderId), slog.String("zoho_id", o.ZohoId))
+		a, err := c.registers.AssignRegister(o.OrderId)
+		if err != nil {
+			c.reportAssignFailure(log, o.OrderId, err)
+			continue
+		}
+		c.clearAssignFailure(o.OrderId)
+		log.With(
+			slog.String("register_id", a.RegisterID),
+			slog.String("payment_method", a.PaymentMethod),
+		).Info("ruleta register assigned after sync")
+	}
+}
+
+// reportAssignFailure logs a ruleta failure at error level — which reaches the bot — the first time
+// it is seen for an order, and at debug level while the same failure repeats on later passes.
+func (c *Core) reportAssignFailure(log *slog.Logger, orderId int64, err error) {
+	msg := err.Error()
+	c.assignFailedMu.Lock()
+	if c.assignFailed == nil {
+		c.assignFailed = make(map[int64]string)
+	}
+	repeat := c.assignFailed[orderId] == msg
+	c.assignFailed[orderId] = msg
+	c.assignFailedMu.Unlock()
+
+	log = log.With(sl.Err(err))
+	if repeat {
+		log.Debug("ruleta register assignment still failing")
+		return
+	}
+	log.Error("ruleta register assignment failed, order goes to Zoho without posId; retried next pass")
+}
+
+func (c *Core) clearAssignFailure(orderId int64) {
+	c.assignFailedMu.Lock()
+	delete(c.assignFailed, orderId)
+	c.assignFailedMu.Unlock()
+}

@@ -116,6 +116,8 @@ Defaults live in `config.DefaultSiteSettings()`, which is also what the tests bu
 | `total_codes` | identity | logical total → `oc_order_total.code`; **merged**, list only what differs |
 | `features.*` | `true`, except `cash_register` | Optional subsystems, below |
 | `cash_register.prefix` | `cr_` | Table prefix of the ruleta service (its `mysql.cr_prefix`) |
+| `cash_register.url` | none | ruleta API root; with it every order gets its register pinned (`POST /v1/orders/{id}/register`) before it goes to Zoho. Empty: only the payment module assigns registers (online orders) |
+| `cash_register.token` | none | ruleta token with the `sync` role (no secrets) |
 | `payments.source` | `wfsync` | Where payment facts are read from, below |
 | `shipping_code_map` | see template | shipping module code → logical post-type key |
 

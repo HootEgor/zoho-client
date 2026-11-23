@@ -1102,7 +1102,17 @@ type PendingPosOrder struct {
 // GetOrdersPendingPos returns orders inside the lookback window that have a register with a merchant
 // assigned and a Sales Order in Zoho, but no posId recorded as sent.
 func (s *MySql) GetOrdersPendingPos() ([]PendingPosOrder, error) {
-	stmt, err := s.stmtSelectOrdersPendingPos()
+	return s.pendingPosOrders(s.stmtSelectOrdersPendingPos)
+}
+
+// GetOrdersPendingRegister returns orders inside the lookback window that are in Zoho but have no
+// ruleta register pinned yet. PosId is always empty.
+func (s *MySql) GetOrdersPendingRegister() ([]PendingPosOrder, error) {
+	return s.pendingPosOrders(s.stmtSelectOrdersPendingRegister)
+}
+
+func (s *MySql) pendingPosOrders(stmtFn func() (*sql.Stmt, error)) ([]PendingPosOrder, error) {
+	stmt, err := stmtFn()
 	if err != nil {
 		return nil, err
 	}

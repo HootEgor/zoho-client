@@ -308,6 +308,11 @@ docs/                       # API documentation (apiv1.md, config.md)
 - The register often arrives after the create, so `ProcessPosUpdates` PUTs posId/FOP onto orders
   already in Zoho and records `oc_order.zoho_pos_id`. A failed FOP lookup leaves `zoho_pos_id`
   empty so it is retried; a definitive miss is recorded (warned).
+- With `site.cash_register.url` set, `processOrder` first asks ruleta to pin a register
+  (`services.Ruleta.AssignRegister`, contract v2 in Td19796aa) for any order without one, so cod
+  and bank_transfer orders get posId/FOP too. A ruleta failure never blocks the sync: the order goes
+  out without posId, `ProcessRegisterAssignments` retries every pass, and the failure is logged at
+  error level (→ bot) once per order and distinct error. Dry-run does not call ruleta.
 - «Форма оплати» comes from `zoho.payment_forms` (payment_code → picklist), set on create only:
   the update path clears it, like `Status`.
 

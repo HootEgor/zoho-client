@@ -160,6 +160,7 @@ func (c *Core) processOrder(order *entity.CheckoutParams, existingZohoId string,
 	isUpdate := zohoOrderExists(existingZohoId)
 	posSent := false
 	if !isB2B {
+		c.assignRegister(log, order)
 		zohoOrder, chunkedItems := c.buildZohoOrder(order, contactID)
 		log = log.With(slog.Float64("grand_total", zohoOrder.GrandTotal))
 

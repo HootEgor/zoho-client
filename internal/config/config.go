@@ -96,6 +96,11 @@ type Config struct {
 		CashRegister struct {
 			// Prefix of ruleta's own tables (cr_register, cr_history); ruleta's mysql.cr_prefix.
 			Prefix string `yaml:"prefix" env-default:""`
+			// URL is ruleta's API root (…/v1 is appended by the client). Empty leaves registers to
+			// be assigned only by the shop's payment module.
+			URL string `yaml:"url" env-default:""`
+			// Token is a ruleta token with the sync role (scope order:assign); it sees no secrets.
+			Token string `yaml:"token" env-default:""`
 		} `yaml:"cash_register"`
 		// Payments configures where the payment facts this shop syncs to Zoho come from. It is
 		// read only when Features.Payments is on; the feature flag decides *whether* payments

@@ -50,6 +50,7 @@ type Repository interface {
 
 	// Cash register (site.features.cash_register only).
 	GetOrdersPendingPos() ([]sql.PendingPosOrder, error)
+	GetOrdersPendingRegister() ([]sql.PendingPosOrder, error)
 	SetOrderZohoPosId(orderId int64, posId string) error
 
 	// Ping reports whether the OpenCart database is reachable, for the status report.
@@ -85,6 +86,11 @@ type Zoho interface {
 	// TokenStatus reports the cached OAuth token's expiry without forcing a refresh, so a status
 	// report never spends a Zoho API call.
 	TokenStatus() (expiry time.Time, valid bool)
+}
+
+// RegisterAssigner pins a ruleta cash register to an order (contract v2, sync role).
+type RegisterAssigner interface {
+	AssignRegister(orderID int64) (*entity.RegisterAssignment, error)
 }
 
 type MessageService interface {
@@ -132,6 +138,13 @@ type Core struct {
 	// fops caches FOPs record ids by Tranzzo checkout id; only hits are cached.
 	fops   map[string]string
 	fopsMu sync.Mutex
+
+	// registers pins a ruleta register to an order before it goes to Zoho; nil leaves that to the
+	// shop's payment module. assignFailed holds the last failure per order, so a repeat of the same
+	// failure on every pass is not reported again.
+	registers      RegisterAssigner
+	assignFailed   map[int64]string
+	assignFailedMu sync.Mutex
 
 	// orderSync records what the last completed pass of the poller did. Written by the poll
 	// goroutine, read by the status report from an HTTP or Telegram goroutine.
@@ -193,6 +206,11 @@ func (c *Core) SetMongoRepository(mongoRepo MongoRepository) {
 
 func (c *Core) SetZoho(zoho Zoho) {
 	c.zoho = zoho
+}
+
+// SetRegisterAssigner enables pinning a ruleta register to each order before it reaches Zoho.
+func (c *Core) SetRegisterAssigner(ra RegisterAssigner) {
+	c.registers = ra
 }
 
 func (c *Core) SetMessageService(ms MessageService) {
@@ -270,6 +288,7 @@ func (c *Core) Start() {
 					c.ProcessPaymentUpdates()
 				}
 				if c.site.CashRegister && !c.dryRun {
+					c.ProcessRegisterAssignments()
 					c.ProcessPosUpdates()
 				}
 			}

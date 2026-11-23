@@ -85,9 +85,15 @@ site:
     # be after the order reached Zoho; such orders get posId/FOP on a later pass. Turning this on
     # also fills orders already in Zoho, as far back as lookback_days.
     cash_register: true
-  # ruleta's mysql.cr_prefix.
   cash_register:
+    # ruleta's mysql.cr_prefix.
     prefix: cr_
+    # ruleta API root and a token with the sync role (POST /v1/orders/{id}/register, no secrets).
+    # Every order then gets its register pinned before it goes to Zoho, whatever the payment method
+    # (contract v2, Td19796aa). An empty url leaves assignment to the payment module, i.e. online
+    # orders only. A failure sends the order without posId and is retried on the next pass.
+    url: ${RULETA_URL}
+    token: ${RULETA_TOKEN}
   # wfsync does not run against this shop: its payments are processed inside OpenCart by Tranzzo.
   # The module writes the SAME wf_payment_* columns, but in its own vocabulary --
   # init | auth | capture | void -- so the source is what tells this service how to read them.

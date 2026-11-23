@@ -365,3 +365,19 @@ func (s *MySql) stmtUpdateOrderZohoPosId() (*sql.Stmt, error) {
 	query := fmt.Sprintf(`UPDATE %sorder SET zoho_pos_id = ? WHERE order_id = ?`, s.prefix)
 	return s.prepareStmt("updateOrderZohoPosId", query)
 }
+
+// stmtSelectOrdersPendingRegister finds orders already in Zoho that ruleta has not pinned a register
+// to yet: the assignment before the create failed, or the order predates it. No LIMIT: an order
+// ruleta keeps refusing (no register for its payment method) must not hold others back, and the
+// lookback window bounds the set.
+func (s *MySql) stmtSelectOrdersPendingRegister() (*sql.Stmt, error) {
+	query := fmt.Sprintf(
+		`SELECT order_id, zoho_id, ''
+		 FROM %sorder
+		 WHERE register_id = ''
+		 	AND zoho_id != '' AND zoho_id NOT LIKE '[%%'
+		 	AND date_added >= ?`,
+		s.prefix,
+	)
+	return s.prepareStmt("selectOrdersPendingRegister", query)
+}

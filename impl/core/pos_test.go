@@ -256,3 +256,159 @@ func TestProcessOrder_UpdateKeepsZohoPaymentForm(t *testing.T) {
 		t.Errorf("posId = %q on update", zoho.updatedOrder.PosID)
 	}
 }
+
+type fakeAssigner struct {
+	byOrder map[int64]*entity.RegisterAssignment
+	err     error
+	calls   []int64
+}
+
+func (f *fakeAssigner) AssignRegister(orderID int64) (*entity.RegisterAssignment, error) {
+	f.calls = append(f.calls, orderID)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.byOrder[orderID], nil
+}
+
+func (r *posRepo) GetOrdersPendingRegister() ([]sql.PendingPosOrder, error) { return r.pending, nil }
+
+// Every payment method gets its register pinned before the create, and the merchant goes out as
+// posId with the matching FOP — cash on delivery and bank transfer included, which the payment
+// module never asks a register for.
+func TestProcessOrder_AssignsRegisterForEveryPaymentMethod(t *testing.T) {
+	const codMerchant, codFop = "LK=11", "739178000010052700"
+	for _, tt := range []struct {
+		code, method, merchant, fop string
+	}{
+		{"tranzzo_multi", "online", checkoutBorodin, fopBorodin},
+		{"bank_transfer", "iban", checkoutBorodin, fopBorodin},
+		{"cod", "cod", codMerchant, codFop},
+	} {
+		t.Run(tt.code, func(t *testing.T) {
+			repo := &posRepo{}
+			zoho := &posZoho{fops: map[string]string{checkoutBorodin: fopBorodin, codMerchant: codFop}}
+			core := pushTestCore(&repo.fakeRepo, &zoho.fakeZoho)
+			core.repo, core.zoho, core.site = repo, zoho, uaSite(t)
+			assigner := &fakeAssigner{byOrder: map[int64]*entity.RegisterAssignment{
+				16939: {OrderID: 16939, RegisterID: "reg-1", Merchant: tt.merchant, PaymentMethod: tt.method},
+			}}
+			core.SetRegisterAssigner(assigner)
+
+			order := pushableOrder()
+			order.PaymentStatus = ""
+			order.PaymentCode = tt.code
+
+			if _, err := core.processOrder(order, "", false); err != nil {
+				t.Fatalf("processOrder() = %v", err)
+			}
+			if len(assigner.calls) != 1 {
+				t.Fatalf("assign calls = %v, want one", assigner.calls)
+			}
+			if zoho.created.PosID != tt.merchant || zoho.created.FOP == nil || zoho.created.FOP.ID != tt.fop {
+				t.Errorf("posId = %q FOP = %+v", zoho.created.PosID, zoho.created.FOP)
+			}
+			if repo.stored[order.OrderId] != tt.merchant {
+				t.Errorf("zoho_pos_id = %q", repo.stored[order.OrderId])
+			}
+		})
+	}
+}
+
+// A register already pinned (posId resolved from the database) is not asked for again.
+func TestProcessOrder_PinnedRegisterNotReassigned(t *testing.T) {
+	repo := &posRepo{}
+	zoho := &posZoho{fops: map[string]string{checkoutBorodin: fopBorodin}}
+	core := pushTestCore(&repo.fakeRepo, &zoho.fakeZoho)
+	core.repo, core.zoho, core.site = repo, zoho, uaSite(t)
+	assigner := &fakeAssigner{}
+	core.SetRegisterAssigner(assigner)
+
+	order := pushableOrder()
+	order.PaymentStatus = ""
+	order.PosID = checkoutBorodin
+
+	if _, err := core.processOrder(order, "", false); err != nil {
+		t.Fatalf("processOrder() = %v", err)
+	}
+	if len(assigner.calls) != 0 {
+		t.Errorf("assign calls = %v, want none", assigner.calls)
+	}
+}
+
+// ruleta refusing never holds the order back: it goes to Zoho without posId, nothing is recorded,
+// and the failure is remembered so a repeat is not reported again.
+func TestProcessOrder_AssignFailureDoesNotBlockSync(t *testing.T) {
+	repo := &posRepo{}
+	zoho := &posZoho{}
+	core := pushTestCore(&repo.fakeRepo, &zoho.fakeZoho)
+	core.repo, core.zoho, core.site = repo, zoho, uaSite(t)
+	core.SetRegisterAssigner(&fakeAssigner{err: fmt.Errorf("ruleta: no cash register available")})
+
+	order := pushableOrder()
+	order.PaymentStatus = ""
+	order.PaymentCode = "cod"
+
+	zohoId, err := core.processOrder(order, "", false)
+	if err != nil || zohoId == "" {
+		t.Fatalf("processOrder() = %q, %v; want the order synced", zohoId, err)
+	}
+	if zoho.created.PosID != "" || zoho.created.FOP != nil {
+		t.Errorf("posId = %q FOP = %+v, want none", zoho.created.PosID, zoho.created.FOP)
+	}
+	if _, ok := repo.stored[order.OrderId]; ok {
+		t.Error("zoho_pos_id recorded without a register")
+	}
+	if core.assignFailed[order.OrderId] == "" {
+		t.Error("failure not remembered for the retry pass")
+	}
+}
+
+// Dry-run must not ask ruleta: assigning stamps the register onto the shop's order.
+func TestProcessOrder_DryRunDoesNotAssign(t *testing.T) {
+	repo := &posRepo{}
+	core := pushTestCore(&repo.fakeRepo, &fakeZoho{})
+	core.repo, core.site = repo, uaSite(t)
+	core.zoho = &dryRunZoho{}
+	core.dryRun = true
+	assigner := &fakeAssigner{}
+	core.SetRegisterAssigner(assigner)
+
+	if _, err := core.processOrder(pushableOrder(), "", false); err != nil {
+		t.Fatalf("processOrder() = %v", err)
+	}
+	if len(assigner.calls) != 0 {
+		t.Errorf("assign calls = %v in dry run", assigner.calls)
+	}
+}
+
+// Orders that went out without a register are asked for again on every pass until ruleta pins one;
+// a success clears the remembered failure.
+func TestProcessRegisterAssignments(t *testing.T) {
+	repo := &posRepo{pending: []sql.PendingPosOrder{{OrderId: 200039, ZohoId: "Z1"}, {OrderId: 200040, ZohoId: "Z2"}}}
+	core := pushTestCore(&repo.fakeRepo, &fakeZoho{})
+	core.repo, core.site = repo, uaSite(t)
+	assigner := &fakeAssigner{byOrder: map[int64]*entity.RegisterAssignment{
+		200039: {OrderID: 200039, RegisterID: "reg-1", Merchant: checkoutBorodin, PaymentMethod: "online"},
+		200040: {OrderID: 200040, RegisterID: "reg-2", Merchant: "LK=11", PaymentMethod: "cod"},
+	}}
+	core.SetRegisterAssigner(assigner)
+	core.assignFailed = map[int64]string{200039: "ruleta: no cash register available"}
+
+	core.ProcessRegisterAssignments()
+
+	if len(assigner.calls) != 2 {
+		t.Errorf("assign calls = %v, want both orders", assigner.calls)
+	}
+	if _, ok := core.assignFailed[200039]; ok {
+		t.Error("failure not cleared after a successful assignment")
+	}
+}
+
+// Without a ruleta client (shop 1, or UA with no url) nothing is queried.
+func TestProcessRegisterAssignments_NoClient(t *testing.T) {
+	repo := &posRepo{}
+	core := pushTestCore(&repo.fakeRepo, &fakeZoho{})
+	core.repo = &struct{ Repository }{} // any call panics
+	core.ProcessRegisterAssignments()
+}

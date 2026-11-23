@@ -106,6 +106,16 @@ func main() {
 		).Info("product repository initialized")
 	}
 
+	if site.CashRegister && conf.Site.CashRegister.URL != "" {
+		ruleta, err := services.NewRuleta(conf.Site.CashRegister.URL, conf.Site.CashRegister.Token, lg)
+		if err != nil {
+			lg.With(sl.Err(err)).Error("ruleta client")
+		} else {
+			handler.SetRegisterAssigner(ruleta)
+			lg.With(slog.String("url", conf.Site.CashRegister.URL)).Info("ruleta register assignment enabled")
+		}
+	}
+
 	if zoho != nil {
 		handler.SetZoho(zoho)
 	} else {

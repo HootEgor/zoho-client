@@ -50,6 +50,8 @@ jobs:
           sed -i 's|${REPO_PASSWORD}|'"$REPO_PASSWORD"'|g' zohoclient-config-ua.yml
           sed -i 's|${REPO_PROD_URL}|'"$REPO_PROD_URL"'|g' zohoclient-config-ua.yml
           sed -i 's|${REPO_SITE_CODE}|'"$REPO_SITE_CODE"'|g' zohoclient-config-ua.yml
+          sed -i 's|${RULETA_URL}|'"$RULETA_URL"'|g' zohoclient-config-ua.yml
+          sed -i 's|${RULETA_TOKEN}|'"$RULETA_TOKEN"'|g' zohoclient-config-ua.yml
           # Fail loudly rather than shipping a config with an unsubstituted placeholder.
           if grep -n '\${' zohoclient-config-ua.yml; then
             echo "unsubstituted placeholders remain in zohoclient-config-ua.yml" >&2
@@ -87,6 +89,9 @@ jobs:
           REPO_PASSWORD: ${{ secrets.REPO_PASSWORD }}
           REPO_PROD_URL: ${{ vars.REPO_PROD_URL }}
           REPO_SITE_CODE: ${{ vars.UA_REPO_SITE_CODE }}
+          # Unset leaves the URL empty, which turns the register assignment off rather than failing.
+          RULETA_URL: ${{ vars.UA_RULETA_URL }}
+          RULETA_TOKEN: ${{ secrets.UA_RULETA_TOKEN }}
           LISTEN_PORT: ${{ vars.UA_LISTEN_PORT }}
           API_KEY: ${{ secrets.UA_API_KEY }}
 
