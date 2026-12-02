@@ -323,7 +323,8 @@ docs/                       # API documentation (apiv1.md, config.md)
   written directly once (`status_written`). `SaveNotifyJob` never writes `latest_status`.
 - On the transaction path a queued letter sets `NewStatusID = 0` (not the previous id — the worker
   may already have moved the status).
-- The key comes only from env `NOTIFY_API_KEY` (`yaml:"-"`); never log it. Dry-run neither queues
+- The key is `notify.key` (deploy substitutes `${NOTIFY_API_KEY}` from the secret; env
+  `NOTIFY_API_KEY` overrides it); never log it. Dry-run neither queues
   nor sends. The old «Причина відмови:» line in `oc_order_history` is gone — the shop no longer reads it.
 
 **Cash register → posId / FOP (UA shop, `site.features.cash_register`)**

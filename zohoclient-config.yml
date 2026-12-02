@@ -143,10 +143,11 @@ listen:
   port: ${LISTEN_PORT}
   key: ${API_KEY}
 # Letters 2–5 to the customer go out through the shop's api/notify (com-opencart PR #107): it changes
-# the order status and sends the letter in one request. The API key is NOT in this file: it is read
-# from the service's environment, NOTIFY_API_KEY.
+# the order status and sends the letter in one request. The key is substituted at deploy from the
+# NOTIFY_API_KEY secret; NOTIFY_API_KEY in the service's environment overrides it.
 notify:
   enabled: true
+  key: ${NOTIFY_API_KEY}
   url: https://darkbyrior.com/index.php?route=api/notify
   # Orders placed before this day (site timezone) get no letter.
   since: "2026-12-02"

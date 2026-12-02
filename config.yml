@@ -177,9 +177,10 @@ listen:
   port: 8080
   key: api_key
 # Shop api/notify endpoint: status change + customer letter 2–5 in one request. Needs mongo (the
-# retry queue lives there). The bearer key comes only from the environment variable NOTIFY_API_KEY.
+# retry queue lives there). The environment variable NOTIFY_API_KEY overrides key.
 notify:
   enabled: false
+  key: notify_api_key
   url: https://example.com/index.php?route=api/notify
   # Orders placed before this day (YYYY-MM-DD, site timezone) get no letter; empty = all.
   since: ""

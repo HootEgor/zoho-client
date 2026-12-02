@@ -258,8 +258,9 @@ still a direct write.
 | `max_attempts` | `30` | Retries before a call is given up |
 | `timeout` | `30` | Seconds per call |
 
-The bearer key is **only** read from the environment variable `NOTIFY_API_KEY` (`yaml:"-"`), so it
-is neither in the repository nor in the deployed file. Put it in the systemd unit's environment.
+The bearer key is `notify.key`; the production file has the placeholder `${NOTIFY_API_KEY}`, which
+deploy fills from the GitHub secret of that name. The environment variable `NOTIFY_API_KEY`
+overrides the file's value.
 
 Triggers (matrix T9360ed54):
 

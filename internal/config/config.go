@@ -171,8 +171,8 @@ type Config struct {
 	Notify struct {
 		Enabled bool   `yaml:"enabled" env-default:"false"`
 		URL     string `yaml:"url" env-default:""`
-		// APIKey is never in a config file: it comes from the service's environment.
-		APIKey string `yaml:"-" env:"NOTIFY_API_KEY" env-default:""`
+		// APIKey: NOTIFY_API_KEY in the environment overrides the file's value.
+		APIKey string `yaml:"key" env:"NOTIFY_API_KEY" env-default:""`
 		// Since (YYYY-MM-DD, site timezone): orders placed earlier get no letter.
 		Since string `yaml:"since" env-default:""`
 		// AcceptedStatus is the oc_order_status entry that sends letter 2 «Прийнято до виконання».
