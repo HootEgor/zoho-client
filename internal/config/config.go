@@ -165,6 +165,23 @@ type Config struct {
 		// reverse proxy can tell them apart by path alone.
 		BasePath string `yaml:"base_path" env:"BASE_PATH" env-default:"zoho"`
 	} `yaml:"listen"`
+	// Notify is the shop's api/notify endpoint (com-opencart PR #107): it changes an order's status
+	// and sends the customer letter 2–5 in one request. Off, every status is written straight to
+	// MySQL as before and no letter goes out.
+	Notify struct {
+		Enabled bool   `yaml:"enabled" env-default:"false"`
+		URL     string `yaml:"url" env-default:""`
+		// APIKey is never in a config file: it comes from the service's environment.
+		APIKey string `yaml:"-" env:"NOTIFY_API_KEY" env-default:""`
+		// Since (YYYY-MM-DD, site timezone): orders placed earlier get no letter.
+		Since string `yaml:"since" env-default:""`
+		// AcceptedStatus is the oc_order_status entry that sends letter 2 «Прийнято до виконання».
+		AcceptedStatus int `yaml:"accepted_status" env-default:"5"`
+		// MaxAttempts bounds the retries of one call before it is given up and logged as an error.
+		MaxAttempts int `yaml:"max_attempts" env-default:"30"`
+		// Timeout of one call, in seconds; the shop sends the mail (with a PDF) inside it.
+		Timeout int `yaml:"timeout" env-default:"30"`
+	} `yaml:"notify"`
 	SmartSender struct {
 		Enabled      bool   `yaml:"enabled" env-default:"false"`
 		ApiKey       string `yaml:"api_key" env-default:""`

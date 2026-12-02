@@ -176,6 +176,19 @@ listen:
   base_path: zoho
   port: 8080
   key: api_key
+# Shop api/notify endpoint: status change + customer letter 2–5 in one request. Needs mongo (the
+# retry queue lives there). The bearer key comes only from the environment variable NOTIFY_API_KEY.
+notify:
+  enabled: false
+  url: https://example.com/index.php?route=api/notify
+  # Orders placed before this day (YYYY-MM-DD, site timezone) get no letter; empty = all.
+  since: ""
+  # Entering this oc_order_status sends letter 2 «Прийнято до виконання».
+  accepted_status: 5
+  # Retries of one call (backoff 1, 2, 4 … 30 min) before it is given up and the status written directly.
+  max_attempts: 30
+  # Seconds per call.
+  timeout: 30
 smartsender:
   enabled: false
   api_key: smartsender_api_key

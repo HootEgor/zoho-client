@@ -20,7 +20,7 @@ type ApiOrder struct {
 	// by our own writes — see impl/core/api-order.go.
 	ModifiedTime string `json:"modified_time"`
 	// DeclineReason is Zoho's Sales_Orders.DeclineReason picklist value, filled by a manager who
-	// cancels the order. The shop's mail sender reads it back from oc_order_history.
+	// cancels the order. Sent to the shop's api/notify as rejection_reason (letter 3).
 	DeclineReason string `json:"decline_reason"`
 }
 

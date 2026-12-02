@@ -136,9 +136,21 @@ func (c *Core) UpdateOrder(orderDetails *entity.ApiOrder) error {
 		}
 	}
 
-	note := c.declineNote(previousStatusId, newStatusId, orderDetails.Reason())
-	if note != "" {
-		log = log.With(slog.String("decline_reason", orderDetails.Reason()))
+	// A status change that carries a customer letter is applied by the shop's api/notify, which
+	// changes the status and sends the letter in one request; every other one is written directly.
+	var mail *entity.NotifyRequest
+	if statusResolved && orderDetails.Status != "" {
+		var modified time.Time
+		if hasIncoming {
+			modified = incomingModified
+		}
+		mail = c.planNotify(log, orderDetails, orderId, orderParams, previousStatusId, newStatusId, modified)
+	}
+	if mail != nil {
+		log = log.With(slog.String("mail_code", mail.MailCode))
+		if r := orderDetails.Reason(); r != "" && mail.MailCode == entity.MailRejected {
+			log = log.With(slog.String("decline_reason", r))
+		}
 	}
 
 	// The order's VAT rate (decimal, e.g. 0.23 for 23% VAT).
@@ -178,19 +190,20 @@ func (c *Core) UpdateOrder(orderDetails *entity.ApiOrder) error {
 			log.With(
 				slog.Int("status_from", previousStatusId),
 				slog.Int("status_to", newStatusId),
+				slog.Bool("letter", mail != nil),
 			).Warn("DRY RUN: order update not applied (status only, items and totals untouched)")
 			return nil
 		}
 
-		if newStatusId != previousStatusId {
-			comment := "Updated via API"
-			if note != "" {
-				comment += "\n" + note
-			}
-			if err := c.repo.ChangeOrderStatus(orderId, int64(newStatusId), comment); err != nil {
+		queued := mail != nil && c.enqueueNotify(log, mail, orderDetails.ZohoID, previousStatusId)
+		if !queued && newStatusId != previousStatusId {
+			if err := c.repo.ChangeOrderStatus(orderId, int64(newStatusId), "Updated via API"); err != nil {
 				log.With(sl.Err(err)).Error("failed to update order status")
 				return fmt.Errorf("failed to update order status: %w", err)
 			}
+		}
+		if statusResolved && orderDetails.Status != "" {
+			c.supersedeNotify(log, orderId, newStatusId)
 		}
 		if hasIncoming {
 			if err := c.repo.SetOrderZohoModifiedTime(orderId, incomingModified); err != nil {
@@ -231,7 +244,12 @@ func (c *Core) UpdateOrder(orderDetails *entity.ApiOrder) error {
 		},
 		NewStatusID:   int64(newStatusId),
 		StatusComment: "Updated via API",
-		Note:          note,
+	}
+	// The shop applies the status together with the letter, so the transaction leaves it alone (0,
+	// not the previous id: the worker may already have moved it). Queued before the commit so a
+	// queue failure still leaves the status to the transaction.
+	if mail != nil && !c.dryRun && c.enqueueNotify(log, mail, orderDetails.ZohoID, previousStatusId) {
+		txData.NewStatusID = 0
 	}
 
 	// Dry run stops here: the reverse totals are computed and reported so the arithmetic can be
@@ -247,6 +265,9 @@ func (c *Core) UpdateOrder(orderDetails *entity.ApiOrder) error {
 	if err != nil {
 		log.With(sl.Err(err)).Error("failed to update order")
 		return fmt.Errorf("failed to update order: %w", err)
+	}
+	if statusResolved && orderDetails.Status != "" {
+		c.supersedeNotify(log, orderId, newStatusId)
 	}
 
 	// Record the version we just applied so a future echo for this same change is
@@ -674,18 +695,4 @@ func logOrderDiff(
 	}
 
 	log.With(attrs...).Info(outcome)
-}
-
-// declineNotePrefix starts the oc_order_history line the shop's mail sender reads the reason of a
-// cancellation from (letter 3). Changing it breaks that sender.
-const declineNotePrefix = "Причина відмови: "
-
-// declineNote returns the history line carrying the manager's decline reason, or "" when there is
-// none to record. It is written only on the transition into the canceled status: a later webhook
-// for an order that is already canceled would otherwise repeat the line on every edit.
-func (c *Core) declineNote(previousStatusId, newStatusId int, reason string) string {
-	if reason == "" || newStatusId != c.site.StatusCanceled || previousStatusId == newStatusId {
-		return ""
-	}
-	return declineNotePrefix + reason
 }

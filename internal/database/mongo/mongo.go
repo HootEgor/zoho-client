@@ -328,3 +328,126 @@ func (m *MongoDB) GetOrderVersion(orderID int64, versionID string) (*entity.Vers
 
 	return &order.Versions[0], nil
 }
+
+const notifyCollection = "notify_queue"
+
+// InsertNotifyJob stores a new job keyed by its idempotency key. It reports false, with no error,
+// when a job under that key already exists: a repeated webhook yields the same key.
+func (m *MongoDB) InsertNotifyJob(job *entity.NotifyJob) (bool, error) {
+	connection, err := m.connect()
+	if err != nil {
+		return false, err
+	}
+	defer m.disconnect(connection)
+
+	_, err = connection.Database(m.database).Collection(notifyCollection).InsertOne(m.ctx, job)
+	if mongo.IsDuplicateKeyError(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("mongodb insert error: %w", err)
+	}
+	return true, nil
+}
+
+// NotifyJobHandled reports whether a job for this order and mail code is pending or done, so a
+// letter the shop sends once per order is not queued again under a new key.
+func (m *MongoDB) NotifyJobHandled(orderID int64, mailCode string) (bool, error) {
+	connection, err := m.connect()
+	if err != nil {
+		return false, err
+	}
+	defer m.disconnect(connection)
+
+	filter := bson.M{
+		"order_id":  orderID,
+		"mail_code": mailCode,
+		"state":     bson.M{"$in": []string{entity.NotifyPending, entity.NotifyDone}},
+	}
+	n, err := connection.Database(m.database).Collection(notifyCollection).CountDocuments(m.ctx, filter)
+	if err != nil {
+		return false, fmt.Errorf("mongodb count error: %w", err)
+	}
+	return n > 0, nil
+}
+
+// DueNotifyJobs returns pending jobs whose next attempt is due, oldest first.
+func (m *MongoDB) DueNotifyJobs(now time.Time, limit int) ([]*entity.NotifyJob, error) {
+	connection, err := m.connect()
+	if err != nil {
+		return nil, err
+	}
+	defer m.disconnect(connection)
+
+	filter := bson.M{"state": entity.NotifyPending, "next_at": bson.M{"$lte": now}}
+	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: 1}}).SetLimit(int64(limit))
+	cursor, err := connection.Database(m.database).Collection(notifyCollection).Find(m.ctx, filter, opts)
+	if err != nil {
+		return nil, fmt.Errorf("mongodb find error: %w", err)
+	}
+	defer func() { _ = cursor.Close(m.ctx) }()
+
+	var jobs []*entity.NotifyJob
+	if err := cursor.All(m.ctx, &jobs); err != nil {
+		return nil, fmt.Errorf("mongodb decode error: %w", err)
+	}
+	return jobs, nil
+}
+
+// SaveNotifyJob stores the worker's view of the job. latest_status is left out: it belongs to the
+// webhook side and may have changed while the call was in flight.
+func (m *MongoDB) SaveNotifyJob(job *entity.NotifyJob) error {
+	connection, err := m.connect()
+	if err != nil {
+		return err
+	}
+	defer m.disconnect(connection)
+
+	set := bson.M{
+		"state": job.State, "attempts": job.Attempts, "next_at": job.NextAt, "updated_at": job.UpdatedAt,
+		"last_http": job.LastHTTP, "last_status": job.LastStatus, "last_error": job.LastError,
+		"log_id": job.LogID, "status_written": job.StatusWritten,
+	}
+	_, err = connection.Database(m.database).Collection(notifyCollection).
+		UpdateOne(m.ctx, bson.M{"_id": job.Key}, bson.M{"$set": set})
+	if err != nil {
+		return fmt.Errorf("mongodb update error: %w", err)
+	}
+	return nil
+}
+
+// SupersedeNotifyJobs records on the order's pending jobs the status a later webhook resolved.
+func (m *MongoDB) SupersedeNotifyJobs(orderID int64, status int) error {
+	connection, err := m.connect()
+	if err != nil {
+		return err
+	}
+	defer m.disconnect(connection)
+
+	_, err = connection.Database(m.database).Collection(notifyCollection).UpdateMany(m.ctx,
+		bson.M{"order_id": orderID, "state": entity.NotifyPending},
+		bson.M{"$set": bson.M{"latest_status": status}})
+	if err != nil {
+		return fmt.Errorf("mongodb update error: %w", err)
+	}
+	return nil
+}
+
+// NotifyJobLatestStatus re-reads latest_status of one job.
+func (m *MongoDB) NotifyJobLatestStatus(key string) (int, error) {
+	connection, err := m.connect()
+	if err != nil {
+		return 0, err
+	}
+	defer m.disconnect(connection)
+
+	var doc struct {
+		LatestStatus int `bson:"latest_status"`
+	}
+	err = connection.Database(m.database).Collection(notifyCollection).
+		FindOne(m.ctx, bson.M{"_id": key}).Decode(&doc)
+	if err != nil {
+		return 0, fmt.Errorf("mongodb find error: %w", err)
+	}
+	return doc.LatestStatus, nil
+}

@@ -146,6 +146,13 @@ type Core struct {
 	assignFailed   map[int64]string
 	assignFailedMu sync.Mutex
 
+	// notifier sends status changes that carry a customer letter through the shop's api/notify;
+	// nil keeps every status a direct MySQL write. notifyKick wakes the queue worker.
+	notifier       SiteNotifier
+	notifyQueue    NotifyQueue
+	notifySettings NotifySettings
+	notifyKick     chan struct{}
+
 	// orderSync records what the last completed pass of the poller did. Written by the poll
 	// goroutine, read by the status report from an HTTP or Telegram goroutine.
 	orderSync   orderSyncStats
@@ -326,6 +333,8 @@ func (c *Core) Start() {
 			}
 		}()
 	}
+
+	c.startNotifyWorker()
 
 	// Separate goroutine for MongoDB cleanup (runs every 12 hours)
 	go func() {

@@ -22,6 +22,7 @@ files, whose `${PLACEHOLDER}` values the deploy workflows substitute.
 | `prod_repo` | External product repository used to fill in missing product Zoho IDs; `site_code` scopes lookups per shop |
 | `listen` | HTTP API bind address, port, base path and bearer key |
 | `smartsender` | Optional SmartSender ↔ Zoho Functions chat sync |
+| `notify` | Optional shop `api/notify` endpoint: status change + customer letter 2–5 — see below |
 
 Two instances must not share a `site.log_file` either — they open it `O_APPEND` and would interleave
 their output and share one rotation schedule.
@@ -240,6 +241,43 @@ the map already has — startup rejects that.
 
 The Stripe/wfsync status strings that feed `payment_statuses` are a contract with wfsync, not a
 per-site setting, and live in `entity/payment-status.go`.
+
+## `notify`
+
+Inbound status changes that carry a customer letter are not written to MySQL: they go to the shop's
+`POST index.php?route=api/notify` (com-opencart PR #107), which changes the status with
+`addOrderHistory` (no stock OpenCart mail) and sends the letter in one request. Everything else is
+still a direct write.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Off: every status is a direct write and no letter goes out |
+| `url` | — | Full endpoint URL |
+| `since` | empty | `YYYY-MM-DD` in the site timezone; orders placed earlier get no letter |
+| `accepted_status` | `5` | Entering it sends letter 2 |
+| `max_attempts` | `30` | Retries before a call is given up |
+| `timeout` | `30` | Seconds per call |
+
+The bearer key is **only** read from the environment variable `NOTIFY_API_KEY` (`yaml:"-"`), so it
+is neither in the repository nor in the deployed file. Put it in the systemd unit's environment.
+
+Triggers (matrix T9360ed54):
+
+| Zoho → OpenCart | Letter | Note |
+|---|---|---|
+| → `accepted_status` (5) | `accepted` | also when the order is already in 5 — 1C moves it there itself; the shop sends it once per order |
+| → canceled (7) with `DeclineReason` | `rejected` + `rejection_reason` | «інше» has no text field in Zoho: direct write, error logged |
+| → canceled without a reason | — | direct write |
+| → «Доукомплектація» (28) | — | direct write until Zoho carries the offer type and term (letter 4) |
+
+The calls are queued in Mongo (`notify_queue`, keyed by the idempotency key
+`zoho-<zoho_id>-<mail_code>-<Modified_Time>`), so `mongo.enabled` is required. One worker sends
+them; a network error, 5xx, 401/403/404 and `409 in_progress` are retried with backoff (1 min doubling
+to 30 min); `409 idempotency_key_reused`, `422` and other 4xx are given up at once. The status
+never waits on the shop: after 3 failed attempts, on a `duplicate` and on a give-up it is written
+directly if the order is still where it was. A webhook arriving while a letter waits records its
+status on the pending job (`latest_status`), and that status is put back once the letter is done,
+so a late letter cannot leave the order on an older status. Dry-run neither queues nor sends.
 
 ## `prod_repo.site_code`
 

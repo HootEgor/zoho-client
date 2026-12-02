@@ -130,6 +130,38 @@ func main() {
 		handler.SetMongoRepository(mongoClient)
 	}
 
+	// Letters 2–5 go out through the shop's api/notify; the queue that keeps an unanswered call
+	// alive lives in Mongo, so without it the endpoint is not used at all.
+	if conf.Notify.Enabled {
+		var since time.Time
+		if conf.Notify.Since != "" {
+			since, err = time.ParseInLocation(time.DateOnly, conf.Notify.Since, site.Location)
+			if err != nil {
+				lg.With(sl.Err(err)).Error("invalid notify.since, want YYYY-MM-DD")
+				os.Exit(1)
+			}
+		}
+		notifier, err := services.NewSiteNotify(conf.Notify.URL, conf.Notify.APIKey,
+			time.Duration(conf.Notify.Timeout)*time.Second)
+		switch {
+		case err != nil:
+			lg.With(sl.Err(err)).Error("site notify disabled, statuses written directly")
+		case mongoClient == nil:
+			lg.Error("site notify needs mongo for its queue, statuses written directly")
+		default:
+			handler.SetSiteNotifier(notifier, mongoClient, core.NotifySettings{
+				Since:          since,
+				AcceptedStatus: conf.Notify.AcceptedStatus,
+				MaxAttempts:    conf.Notify.MaxAttempts,
+			})
+			lg.With(
+				slog.String("url", conf.Notify.URL),
+				slog.String("since", conf.Notify.Since),
+				slog.Int("accepted_status", conf.Notify.AcceptedStatus),
+			).Info("site notify enabled")
+		}
+	}
+
 	// Polling starts only here: the bot's commands read the internal database and the core's
 	// status, so both must be handed over before any command handler can run. Notifications do
 	// not need the updater, so everything logged above still reached the admins.

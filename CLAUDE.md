@@ -300,6 +300,32 @@ docs/                       # API documentation (apiv1.md, config.md)
   module looks at the order at all (`applyZohoPaymentState()` reads `wf_payment_*` exactly there,
   with no polling in between).
 
+**Customer letters 2–5 via the shop's api/notify (PL, `notify.enabled`, Tf48bbac2)**
+- A status change that carries a letter is NOT written to MySQL: `planNotify`
+  (`impl/core/site-notify.go`) builds a request for `POST index.php?route=api/notify`
+  (com-opencart PR #107), which applies the status via `addOrderHistory` (notify=false) and sends
+  the letter in one request. Every other status is still `ChangeOrderStatus`.
+- Matrix T9360ed54: → `notify.accepted_status` (5) = `accepted`, also when OC is already in 5 (1C
+  writes 5 itself, so the webhook sees no transition); → canceled with `DeclineReason` = `rejected`
+  (`entity.RejectionReasonCode`). «інше» needs `rejection_note`, which Zoho has no field for →
+  direct write + error. «Доукомплектація»/`new_offer` waits for Zoho fields (type, term);
+  `expired_unpaid` belongs to the 7-day timer (Ta8e7a818). The contract has no "no letter" code.
+- The shop's types are strict (422 otherwise): ids/quantity/term_days are JSON numbers, amounts are
+  strings (`entity.Amount`). Unused fields are sent as `null`.
+- Calls live in Mongo `notify_queue`, `_id` = idempotency key `zoho-<zoho_id>-<mail_code>-<Modified_Time>`.
+  The stored `Body` is resent verbatim: a different body under the same key is `409
+  idempotency_key_reused`. One worker goroutine sends them (`startNotifyWorker`).
+- `classifyNotify`: network/5xx/401/403/404/409 in_progress → retry with backoff; 409 reused, 422,
+  other 4xx → given up. `reconcileNotifyStatus` runs on the status read *after* the call: a later
+  webhook's status (`latest_status`, set on pending jobs by `supersedeNotify` from every webhook
+  that resolves a status) always wins; otherwise, when the shop did not apply the status
+  (`duplicate`, given up, or 3 failed attempts) and the order is still at `FromStatus`, it is
+  written directly once (`status_written`). `SaveNotifyJob` never writes `latest_status`.
+- On the transaction path a queued letter sets `NewStatusID = 0` (not the previous id — the worker
+  may already have moved the status).
+- The key comes only from env `NOTIFY_API_KEY` (`yaml:"-"`); never log it. Dry-run neither queues
+  nor sends. The old «Причина відмови:» line in `oc_order_history` is gone — the shop no longer reads it.
+
 **Cash register → posId / FOP (UA shop, `site.features.cash_register`)**
 - The ruleta service stamps `oc_order.register_id` (register GUID) when the payment module asks for
   a register. `posId` is that register's Tranzzo checkout id: latest `cr_history.merchant`, else
