@@ -23,6 +23,7 @@ files, whose `${PLACEHOLDER}` values the deploy workflows substitute.
 | `listen` | HTTP API bind address, port, base path and bearer key |
 | `smartsender` | Optional SmartSender ↔ Zoho Functions chat sync |
 | `notify` | Optional shop `api/notify` endpoint: status change + customer letter 2–5 — see below |
+| `certificates` | Optional certificate sync: shop uploads → Zoho contact, manager's verdict → shop — see below |
 
 Two instances must not share a `site.log_file` either — they open it `O_APPEND` and would interleave
 their output and share one rotation schedule.
@@ -279,6 +280,48 @@ never waits on the shop: after 3 failed attempts, on a `duplicate` and on a give
 directly if the order is still where it was. A webhook arriving while a letter waits records its
 status on the pending job (`latest_status`), and that status is put back once the letter is done,
 so a late letter cannot leave the order on an older status. Dry-run neither queues nor sends.
+
+## `certificates`
+
+Professional certificates customers (and guests) upload on the shop (`oc_customer_certificate`)
+go to their Zoho contact; a manager's verdict set in Zoho comes back to the shop (T11a08660).
+Whether a certificate is needed at all is still the shop's decision; nothing here blocks an order.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | Off: no poller, no webhook route, no tables |
+| `files_dir` | — | The shop's `DIR_UPLOAD` + `certificates`; a file is `<files_dir>/<customer_id>/<token>` |
+| `site_url` | — | `https://<shop>/index.php?route=api/notify/certificate`; the key is `notify.key` |
+| `poll_interval` | `120` | Seconds |
+| `batch_limit` | `50` | Rows per pass |
+| `fields.status` | — | **Required.** API name of the contact's status picklist |
+| `fields.reason` | empty | API name of the reason (text) |
+| `fields.date` | empty | API name of the upload date (Date, `YYYY-MM-DD`) |
+| `fields.certificate_id` | empty | API name of the shop's certificate id (number) |
+| `fields.site_customer_id` | empty | API name of the shop's customer id (number; not written for a guest) |
+| `statuses.pending` / `approved` / `rejected` | `Очікує перевірки` / `Підтверджений` / `Відхилений` | Picklist values for shop status 0 / 1 / 2 |
+
+An empty field name is not written. Needs `sql`, `zoho` and `mongo` (the status queue).
+
+**Shop → Zoho.** Every pass reads rows never synced or whose `date_modified` moved since. The
+contact is the one the row already went to, else `oc_customer.zoho_id` (only with
+`site.features.customer_sync`), else an upsert by email/phone — the account's data for a customer,
+the form's for a guest — which matches an existing contact rather than creating one. Files are
+attached under their original name; each attached `(certificate_id, file)` is remembered, so a
+repeat never attaches it twice. The fields belong to the newest certificate of the customer (of the
+phone, for a guest); they are written only when status or reason differ from what the contact
+holds as far as this service knows. A row that cannot succeed (no email or phone, file missing on
+disk, Zoho `INVALID_DATA`) is logged at error level and skipped until it changes on the shop;
+anything else is retried on the next pass.
+
+State lives in two tables this service creates at startup (`CREATE TABLE IF NOT EXISTS`,
+`internal/database/sql/sql-certificates.go`): `<prefix>zoho_certificate` (contact, last synced
+`date_modified`, the contact's status/reason, last error) and `<prefix>zoho_certificate_file`.
+`oc_customer_certificate` itself is only read. To resend a certificate, delete its
+`zoho_certificate` row; to re-attach its files, its `zoho_certificate_file` rows.
+
+**Zoho → shop.** `POST <base>/webhook/certificate` (see `docs/apiv1.md`). Dry-run stops both
+directions.
 
 ## `prod_repo.site_code`
 

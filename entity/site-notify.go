@@ -201,22 +201,26 @@ const (
 // Body is the exact JSON sent on every attempt: the shop answers a reused key with a different
 // body by 409 idempotency_key_reused, so it must never be rebuilt.
 type NotifyJob struct {
-	Key        string    `bson:"_id"`
-	OrderID    int64     `bson:"order_id"`
-	ZohoID     string    `bson:"zoho_id"`
-	MailCode   string    `bson:"mail_code"`
-	FromStatus int       `bson:"from_status"`
-	ToStatus   int       `bson:"to_status"`
-	Body       string    `bson:"body"`
-	State      string    `bson:"state"`
-	Attempts   int       `bson:"attempts"`
-	NextAt     time.Time `bson:"next_at"`
-	CreatedAt  time.Time `bson:"created_at"`
-	UpdatedAt  time.Time `bson:"updated_at"`
-	LastHTTP   int       `bson:"last_http"`
-	LastStatus string    `bson:"last_status"`
-	LastError  string    `bson:"last_error"`
-	LogID      int64     `bson:"log_id"`
+	Key string `bson:"_id"`
+	// Kind is empty for an order letter (api/notify) and NotifyKindCertificate for a certificate
+	// status (api/notify/certificate, CertificateID set, OrderID 0).
+	Kind          string    `bson:"kind,omitempty"`
+	CertificateID int64     `bson:"certificate_id,omitempty"`
+	OrderID       int64     `bson:"order_id"`
+	ZohoID        string    `bson:"zoho_id"`
+	MailCode      string    `bson:"mail_code"`
+	FromStatus    int       `bson:"from_status"`
+	ToStatus      int       `bson:"to_status"`
+	Body          string    `bson:"body"`
+	State         string    `bson:"state"`
+	Attempts      int       `bson:"attempts"`
+	NextAt        time.Time `bson:"next_at"`
+	CreatedAt     time.Time `bson:"created_at"`
+	UpdatedAt     time.Time `bson:"updated_at"`
+	LastHTTP      int       `bson:"last_http"`
+	LastStatus    string    `bson:"last_status"`
+	LastError     string    `bson:"last_error"`
+	LogID         int64     `bson:"log_id"`
 	// LatestStatus is the status a later webhook resolved for the order while this job waited
 	// (0: none). It wins over ToStatus once the job is finished. Written only by the webhook side.
 	LatestStatus int `bson:"latest_status"`

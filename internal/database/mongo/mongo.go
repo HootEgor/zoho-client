@@ -395,7 +395,8 @@ func (m *MongoDB) DueNotifyJobs(now time.Time, limit int) ([]*entity.NotifyJob, 
 }
 
 // SaveNotifyJob stores the worker's view of the job. latest_status is left out: it belongs to the
-// webhook side and may have changed while the call was in flight.
+// webhook side and may have changed while the call was in flight. Only a job still pending is
+// written: one given up meanwhile (DropPendingCertificateJobs) stays given up.
 func (m *MongoDB) SaveNotifyJob(job *entity.NotifyJob) error {
 	connection, err := m.connect()
 	if err != nil {
@@ -409,7 +410,7 @@ func (m *MongoDB) SaveNotifyJob(job *entity.NotifyJob) error {
 		"log_id": job.LogID, "status_written": job.StatusWritten,
 	}
 	_, err = connection.Database(m.database).Collection(notifyCollection).
-		UpdateOne(m.ctx, bson.M{"_id": job.Key}, bson.M{"$set": set})
+		UpdateOne(m.ctx, bson.M{"_id": job.Key, "state": entity.NotifyPending}, bson.M{"$set": set})
 	if err != nil {
 		return fmt.Errorf("mongodb update error: %w", err)
 	}
@@ -450,4 +451,23 @@ func (m *MongoDB) NotifyJobLatestStatus(key string) (int, error) {
 		return 0, fmt.Errorf("mongodb find error: %w", err)
 	}
 	return doc.LatestStatus, nil
+}
+
+// DropPendingCertificateJobs gives up a certificate's jobs still waiting other than keep: a newer
+// status from Zoho replaces them, and a retried older one must not land after it.
+func (m *MongoDB) DropPendingCertificateJobs(certificateID int64, keep string) error {
+	connection, err := m.connect()
+	if err != nil {
+		return err
+	}
+	defer m.disconnect(connection)
+
+	_, err = connection.Database(m.database).Collection(notifyCollection).UpdateMany(m.ctx,
+		bson.M{"kind": entity.NotifyKindCertificate, "certificate_id": certificateID, "state": entity.NotifyPending,
+			"_id": bson.M{"$ne": keep}},
+		bson.M{"$set": bson.M{"state": entity.NotifyFailed, "last_error": "superseded by a newer status", "updated_at": time.Now()}})
+	if err != nil {
+		return fmt.Errorf("mongodb update error: %w", err)
+	}
+	return nil
 }

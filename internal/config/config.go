@@ -182,6 +182,36 @@ type Config struct {
 		// Timeout of one call, in seconds; the shop sends the mail (with a PDF) inside it.
 		Timeout int `yaml:"timeout" env-default:"30"`
 	} `yaml:"notify"`
+	// Certificates syncs the professional certificates customers upload on the shop
+	// (oc_customer_certificate) to their Zoho contact, and a manager's verdict back. Off by default.
+	// Resolved and validated by CertificateSettings().
+	Certificates struct {
+		Enabled bool `yaml:"enabled" env-default:"false"`
+		// FilesDir is the shop's DIR_UPLOAD + "certificates": a file lives at
+		// <files_dir>/<customer_id>/<token>.
+		FilesDir string `yaml:"files_dir" env-default:""`
+		// PollInterval is in seconds.
+		PollInterval int `yaml:"poll_interval" env-default:"120"`
+		BatchLimit   int `yaml:"batch_limit" env-default:"50"`
+		// SiteURL is the shop's index.php?route=api/notify/certificate; the key is notify.key (the
+		// same API user, zohoclient).
+		SiteURL string `yaml:"site_url" env-default:""`
+		// Fields are API names of the Zoho Contacts fields written; an empty name is not written.
+		// Status is required.
+		Fields struct {
+			SiteCustomerID string `yaml:"site_customer_id" env-default:""`
+			Status         string `yaml:"status" env-default:""`
+			Reason         string `yaml:"reason" env-default:""`
+			Date           string `yaml:"date" env-default:""`
+			CertificateID  string `yaml:"certificate_id" env-default:""`
+		} `yaml:"fields"`
+		// Statuses are the Zoho picklist values of the status field, per site status.
+		Statuses struct {
+			Pending  string `yaml:"pending" env-default:"Очікує перевірки"`
+			Approved string `yaml:"approved" env-default:"Підтверджений"`
+			Rejected string `yaml:"rejected" env-default:"Відхилений"`
+		} `yaml:"statuses"`
+	} `yaml:"certificates"`
 	SmartSender struct {
 		Enabled      bool   `yaml:"enabled" env-default:"false"`
 		ApiKey       string `yaml:"api_key" env-default:""`

@@ -153,6 +153,15 @@ type Core struct {
 	notifySettings NotifySettings
 	notifyKick     chan struct{}
 
+	// Certificate sync (certificates.enabled): shop certificates to Zoho contacts, and the
+	// manager's verdict back through the notify queue.
+	certRepo     CertificateRepository
+	certZoho     CertificateZoho
+	certQueue    CertificateQueue
+	certNotifier SiteNotifier
+	certs        *config.CertificateSettings
+	readFile     func(name string) ([]byte, error)
+
 	// orderSync records what the last completed pass of the poller did. Written by the poll
 	// goroutine, read by the status report from an HTTP or Telegram goroutine.
 	orderSync   orderSyncStats
@@ -327,6 +336,23 @@ func (c *Core) Start() {
 				select {
 				case <-c.stopCh:
 					c.log.Info("customer processing stopped")
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
+
+	// The certificate poller writes to Zoho contacts, so dry-run leaves it stopped too.
+	if c.certificatesEnabled() && !c.dryRun {
+		go func() {
+			ticker := time.NewTicker(c.certs.PollInterval)
+			defer ticker.Stop()
+			for {
+				c.ProcessCertificates()
+				select {
+				case <-c.stopCh:
+					c.log.Info("certificate processing stopped")
 					return
 				case <-ticker.C:
 				}

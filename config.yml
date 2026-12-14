@@ -190,6 +190,24 @@ notify:
   max_attempts: 30
   # Seconds per call.
   timeout: 30
+# Certificate sync: oc_customer_certificate -> Zoho contact (fields + attachments), the
+# manager's verdict back through api/notify/certificate (key: notify.key). Needs mongo.
+certificates:
+  enabled: false
+  files_dir: /var/www/shop/storage/upload/certificates
+  site_url: https://example.com/index.php?route=api/notify/certificate
+  poll_interval: 120
+  batch_limit: 50
+  fields:
+    status: Certificate_Status
+    reason: Certificate_Reason
+    date: Certificate_Date
+    certificate_id: Certificate_ID
+    site_customer_id: Site_Customer_ID
+  statuses:
+    pending: Очікує перевірки
+    approved: Підтверджений
+    rejected: Відхилений
 smartsender:
   enabled: false
   api_key: smartsender_api_key

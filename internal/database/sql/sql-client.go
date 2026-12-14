@@ -85,10 +85,16 @@ func NewSQLClient(conf *config.Config, site *config.SiteSettings, log *slog.Logg
 	if err = sdb.addColumnIfNotExists("order", "zoho_modified_time", "DATETIME NULL"); err != nil {
 		return nil, err
 	}
-	// The customer sync is the only thing that reads or writes oc_customer.zoho_id, so a site
-	// that does not run it leaves the customer table untouched.
+	// The customer sync is the only thing that writes oc_customer.zoho_id (the certificate sync
+	// only reads it, and only when it exists), so a site that does not run it leaves the customer
+	// table untouched.
 	if site.CustomerSync {
 		if err = sdb.addColumnIfNotExists("customer", "zoho_id", "VARCHAR(64) NOT NULL DEFAULT ''"); err != nil {
+			return nil, err
+		}
+	}
+	if conf.Certificates.Enabled {
+		if err = sdb.ensureCertificateTables(); err != nil {
 			return nil, err
 		}
 	}

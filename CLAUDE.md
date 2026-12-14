@@ -327,6 +327,24 @@ docs/                       # API documentation (apiv1.md, config.md)
   `NOTIFY_API_KEY` overrides it); never log it. Dry-run neither queues
   nor sends. The old «Причина відмови:» line in `oc_order_history` is gone — the shop no longer reads it.
 
+**Customer certificates ↔ Zoho contact (`certificates.enabled`, T11a08660)**
+- Shop → Zoho: `ProcessCertificates` (`impl/core/certificates.go`) reads `oc_customer_certificate`
+  rows never synced or whose `date_modified` moved, finds the contact (row's recorded contact →
+  `oc_customer.zoho_id` → upsert by email/phone), attaches files from `certificates.files_dir`
+  and writes the configured contact fields. `oc_customer_certificate` is only read; state lives in
+  this service's own `zoho_certificate` / `zoho_certificate_file`, created at startup.
+- `planCertificate` is the whole decision: files not in `zoho_certificate_file` are attached (never
+  twice); fields are written only for the customer's newest certificate and only when status or
+  reason differ from `zoho_certificate.zoho_status/zoho_reason`. That comparison is the echo guard:
+  the webhook records what Zoho holds before the shop applies it, so the shop's `date_modified`
+  bump does not push the same verdict back.
+- Zoho → shop: `POST <base>/webhook/certificate` → `UpdateCertificateStatus` → `notify_queue` job
+  with `kind: certificate` → `POST index.php?route=api/notify/certificate` (same API user and key
+  as api/notify). An unknown status label is `entity.ErrUnknownCertificateStatus` → 400. A newer
+  status drops the certificate's pending jobs, and `SaveNotifyJob` only writes a job still pending,
+  so a dropped in-flight job stays dropped. Field API names and picklist values are config only.
+- No order is blocked here: that is Cherry Pick (T8995874d).
+
 **Cash register → posId / FOP (UA shop, `site.features.cash_register`)**
 - The ruleta service stamps `oc_order.register_id` (register GUID) when the payment module asks for
   a register. `posId` is that register's Tranzzo checkout id: latest `cr_history.merchant`, else

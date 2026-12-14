@@ -49,7 +49,9 @@ func (c *Core) SetSiteNotifier(n SiteNotifier, q NotifyQueue, s NotifySettings) 
 	c.notifier = n
 	c.notifyQueue = q
 	c.notifySettings = s
-	c.notifyKick = make(chan struct{}, 1)
+	if c.notifyKick == nil {
+		c.notifyKick = make(chan struct{}, 1)
+	}
 }
 
 func (c *Core) notifyEnabled() bool {
@@ -153,8 +155,9 @@ func (c *Core) enqueueNotify(log *slog.Logger, req *entity.NotifyRequest, zohoID
 }
 
 // startNotifyWorker runs the queue in one goroutine, so no job is ever sent twice concurrently.
+// Order letters and certificate statuses share it.
 func (c *Core) startNotifyWorker() {
-	if !c.notifyEnabled() || c.dryRun {
+	if (!c.notifyEnabled() && !c.certificatesEnabled()) || c.dryRun {
 		return
 	}
 	go func() {
@@ -173,7 +176,18 @@ func (c *Core) startNotifyWorker() {
 }
 
 func (c *Core) processNotifyQueue() {
-	jobs, err := c.notifyQueue.DueNotifyJobs(time.Now(), notifyBatch)
+	var queue interface {
+		DueNotifyJobs(now time.Time, limit int) ([]*entity.NotifyJob, error)
+	}
+	switch {
+	case c.notifyEnabled():
+		queue = c.notifyQueue
+	case c.certificatesEnabled():
+		queue = c.certQueue
+	default:
+		return
+	}
+	jobs, err := queue.DueNotifyJobs(time.Now(), notifyBatch)
 	if err != nil {
 		c.log.With(sl.Err(err)).Warn("notify queue read failed")
 		return
@@ -184,7 +198,14 @@ func (c *Core) processNotifyQueue() {
 			return
 		default:
 		}
-		c.processNotifyJob(job)
+		switch {
+		case job.Kind == entity.NotifyKindCertificate:
+			if c.certificatesEnabled() {
+				c.processCertificateJob(job)
+			}
+		case c.notifyEnabled():
+			c.processNotifyJob(job)
+		}
 	}
 }
 

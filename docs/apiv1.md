@@ -414,4 +414,43 @@ includes B2B orders, which are marked and skipped rather than synced.
 - **Dry run:** recording still happens. MongoDB is this service's own store, not a write to Zoho or
   to the shop, and skipping it would leave the endpoint doing nothing.
 
+#### Certificate Webhook
+
+- **Endpoint:** `/zoho/webhook/certificate`
+- **Method:** `POST`
+- **Feature flag:** the route exists only when `certificates.enabled` is on.
+- **Description:** a Zoho workflow on Contacts sends it when a manager changes the certificate
+  status field. The status is resolved through `certificates.statuses`, queued in Mongo
+  (`notify_queue`, `kind: certificate`) and sent to the shop's
+  `POST index.php?route=api/notify/certificate`, which writes `status` and `admin_comment` of that
+  `oc_customer_certificate` row. A newer status for the same certificate gives up an older one still
+  waiting. The status is also recorded in `zoho_certificate`, so the shop's resulting change is not
+  pushed back to the contact.
+- **Request Body:** the usual envelope; `data` may be one object or an array. Ids are accepted
+  quoted or as bare numbers.
+  ```json
+  {
+    "data": {
+      "contact_id": "739178000064455061",
+      "customer_id": 45,
+      "certificate_id": 7,
+      "status": "Відхилений",
+      "reason": "Скан нечитабельний",
+      "modified_time": "2026-12-14T15:00:00+01:00"
+    }
+  }
+  ```
+  | Field | Required | Meaning |
+  |---|---|---|
+  | `certificate_id` | yes | contact field `certificates.fields.certificate_id` — the shop's row |
+  | `status` | yes | picklist value; must be one of `certificates.statuses` |
+  | `reason` | no | written to `admin_comment`; empty clears it |
+  | `contact_id` | no | the contact's id, for the log |
+  | `customer_id` | no | `certificates.fields.site_customer_id`, for the log |
+  | `modified_time` | no, recommended | the contact's `Modified_Time`; makes each change its own queue key, so a repeat of one delivery is not queued twice |
+- **Response:** `200` once queued. `400` for a missing `certificate_id`/`status` or a status
+  not in the map (e.g. «Не завантажений») — nothing is queued and a retry cannot help. `500` when
+  the queue is unavailable.
+- **Dry run:** validated and logged, nothing queued or recorded.
+
 ### Order Retrieval (Coming Soon)

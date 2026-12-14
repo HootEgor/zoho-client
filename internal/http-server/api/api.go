@@ -11,6 +11,7 @@ import (
 	"time"
 	"zohoclient/internal/config"
 	"zohoclient/internal/http-server/handlers/b2b"
+	"zohoclient/internal/http-server/handlers/certificate"
 	"zohoclient/internal/http-server/handlers/errors"
 	"zohoclient/internal/http-server/handlers/health"
 	"zohoclient/internal/http-server/handlers/order"
@@ -71,6 +72,7 @@ type Handler interface {
 	order.Core
 	payment.Core
 	b2b.Core
+	certificate.Core
 	health.Core
 }
 
@@ -133,6 +135,13 @@ func New(conf *config.Config, site *config.SiteSettings, log *slog.Logger, handl
 				if site.B2B {
 					webhook.Route("/b2b", func(r chi.Router) {
 						r.Post("/", b2b.Webhook(log, handler))
+					})
+				}
+				// A manager's certificate verdict from a Zoho workflow on Contacts; only with the
+				// certificate sync on.
+				if conf.Certificates.Enabled {
+					webhook.Route("/certificate", func(r chi.Router) {
+						r.Post("/", certificate.Webhook(log, handler))
 					})
 				}
 			})

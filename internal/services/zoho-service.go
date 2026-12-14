@@ -677,6 +677,11 @@ func (s *ZohoService) send(method string, body []byte, pathSegments ...string) (
 
 // sendQuery is send with URL query parameters.
 func (s *ZohoService) sendQuery(method string, body []byte, query url.Values, pathSegments ...string) ([]byte, int, error) {
+	return s.sendContent(method, body, "application/json", query, pathSegments...)
+}
+
+// sendContent is sendQuery with the body's content type given, for a multipart upload.
+func (s *ZohoService) sendContent(method string, body []byte, contentType string, query url.Values, pathSegments ...string) ([]byte, int, error) {
 	if err := s.RefreshToken(); err != nil {
 		return nil, 0, err
 	}
@@ -699,7 +704,7 @@ func (s *ZohoService) sendQuery(method string, body []byte, query url.Values, pa
 		return nil, 0, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Authorization", "Zoho-oauthtoken "+accessToken)
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {

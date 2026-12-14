@@ -162,6 +162,33 @@ func main() {
 		}
 	}
 
+	// Certificates go from the shop to the customers' Zoho contacts; a manager's verdict comes back
+	// through the same queue as the letters, to the shop's api/notify/certificate.
+	certSettings, err := conf.CertificateSettings()
+	if err != nil {
+		lg.With(sl.Err(err)).Error("invalid certificates configuration")
+		os.Exit(1)
+	}
+	if certSettings != nil {
+		certNotifier, err := services.NewSiteNotify(certSettings.SiteURL, conf.Notify.APIKey,
+			time.Duration(conf.Notify.Timeout)*time.Second)
+		switch {
+		case err != nil:
+			lg.With(sl.Err(err)).Error("certificate sync disabled")
+		case db == nil, zoho == nil:
+			lg.Error("certificate sync disabled: needs mysql and zoho")
+		case mongoClient == nil:
+			lg.Error("certificate sync disabled: needs mongo for its queue")
+		default:
+			handler.SetCertificateSync(db, zoho, mongoClient, certNotifier, certSettings)
+			lg.With(
+				slog.String("site_url", certSettings.SiteURL),
+				slog.String("files_dir", certSettings.FilesDir),
+				slog.String("status_field", certSettings.Fields.Status),
+			).Info("certificate sync enabled")
+		}
+	}
+
 	// Polling starts only here: the bot's commands read the internal database and the core's
 	// status, so both must be handed over before any command handler can run. Notifications do
 	// not need the updater, so everything logged above still reached the admins.
