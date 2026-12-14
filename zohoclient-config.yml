@@ -158,8 +158,8 @@ notify:
 # manager's verdict back through api/notify/certificate (key: notify.key). Contact fields: T87c29085.
 # files_dir is <OpenCart DIR_UPLOAD>certificates and must be readable by this service's user.
 certificates:
-  enabled: false
-  files_dir: ""
+  enabled: true
+  files_dir: /var/www/html/opencart/upload/system/storage/upload/certificates
   site_url: https://darkbyrior.com/index.php?route=api/notify/certificate
   poll_interval: 120
   batch_limit: 50
