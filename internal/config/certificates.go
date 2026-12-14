@@ -50,7 +50,7 @@ func (c *Config) CertificateSettings() (*CertificateSettings, error) {
 		labels: map[int]string{
 			entity.CertificatePending:  orDefault(cs.Statuses.Pending, "Очікує перевірки"),
 			entity.CertificateApproved: orDefault(cs.Statuses.Approved, "Підтверджений"),
-			entity.CertificateRejected: orDefault(cs.Statuses.Rejected, "Відхилений"),
+			entity.CertificateRejected: orDefault(cs.Statuses.Rejected, "Відхилений / Потрібне уточнення"),
 		},
 	}
 	if s.PollInterval <= 0 {

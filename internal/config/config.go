@@ -209,7 +209,7 @@ type Config struct {
 		Statuses struct {
 			Pending  string `yaml:"pending" env-default:"Очікує перевірки"`
 			Approved string `yaml:"approved" env-default:"Підтверджений"`
-			Rejected string `yaml:"rejected" env-default:"Відхилений"`
+			Rejected string `yaml:"rejected" env-default:"Відхилений / Потрібне уточнення"`
 		} `yaml:"statuses"`
 	} `yaml:"certificates"`
 	SmartSender struct {

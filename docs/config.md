@@ -294,12 +294,16 @@ Whether a certificate is needed at all is still the shop's decision; nothing her
 | `site_url` | — | `https://<shop>/index.php?route=api/notify/certificate`; the key is `notify.key` |
 | `poll_interval` | `120` | Seconds |
 | `batch_limit` | `50` | Rows per pass |
-| `fields.status` | — | **Required.** API name of the contact's status picklist |
-| `fields.reason` | empty | API name of the reason (text) |
-| `fields.date` | empty | API name of the upload date (Date, `YYYY-MM-DD`) |
-| `fields.certificate_id` | empty | API name of the shop's certificate id (number) |
-| `fields.site_customer_id` | empty | API name of the shop's customer id (number; not written for a guest) |
-| `statuses.pending` / `approved` / `rejected` | `Очікує перевірки` / `Підтверджений` / `Відхилений` | Picklist values for shop status 0 / 1 / 2 |
+| `fields.status` | — | **Required.** API name of the contact's status picklist (`CertificateStatus`) |
+| `fields.reason` | empty | API name of the reason, textarea; cut to 2000 characters (`DeclineReason`) |
+| `fields.date` | empty | API name of the upload date, DateTime; sent as RFC 3339 in `site.timezone` (`UploadDate`) |
+| `fields.certificate_id` | empty | API name of the shop's certificate id, integer (`CertificateID`) |
+| `fields.site_customer_id` | empty | API name of the shop's customer id, integer; not written for a guest (`SiteClientID`) |
+| `statuses.pending` / `approved` / `rejected` | `Очікує перевірки` / `Підтверджений` / `Відхилений / Потрібне уточнення` | Picklist values for shop status 0 / 1 / 2 |
+
+The names in brackets are the fields created in the shared Zoho org (T87c29085). `site.timezone`
+matters for the date: OpenCart sets MySQL's session time_zone to its own, so `date_added` holds
+the shop's wall clock.
 
 An empty field name is not written. Needs `sql`, `zoho` and `mongo` (the status queue).
 

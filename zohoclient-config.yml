@@ -154,6 +154,25 @@ notify:
   accepted_status: 5
   max_attempts: 30
   timeout: 30
+# Certificates (T11a08660): oc_customer_certificate -> Zoho contact fields and attachments, the
+# manager's verdict back through api/notify/certificate (key: notify.key). Contact fields: T87c29085.
+# files_dir is <OpenCart DIR_UPLOAD>certificates and must be readable by this service's user.
+certificates:
+  enabled: false
+  files_dir: ""
+  site_url: https://darkbyrior.com/index.php?route=api/notify/certificate
+  poll_interval: 120
+  batch_limit: 50
+  fields:
+    status: CertificateStatus
+    reason: DeclineReason
+    date: UploadDate
+    certificate_id: CertificateID
+    site_customer_id: SiteClientID
+  statuses:
+    pending: Очікує перевірки
+    approved: Підтверджений
+    rejected: Відхилений / Потрібне уточнення
 smartsender:
   enabled: false
   api_key: ${SMARTSENDER_API_KEY}

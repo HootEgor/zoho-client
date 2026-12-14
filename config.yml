@@ -199,15 +199,15 @@ certificates:
   poll_interval: 120
   batch_limit: 50
   fields:
-    status: Certificate_Status
-    reason: Certificate_Reason
-    date: Certificate_Date
-    certificate_id: Certificate_ID
-    site_customer_id: Site_Customer_ID
+    status: CertificateStatus
+    reason: DeclineReason
+    date: UploadDate
+    certificate_id: CertificateID
+    site_customer_id: SiteClientID
   statuses:
     pending: Очікує перевірки
     approved: Підтверджений
-    rejected: Відхилений
+    rejected: Відхилений / Потрібне уточнення
 smartsender:
   enabled: false
   api_key: smartsender_api_key

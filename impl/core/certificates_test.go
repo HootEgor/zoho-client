@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 	"zohoclient/entity"
@@ -33,7 +34,10 @@ func certTestSettings(t *testing.T) *config.CertificateSettings {
 	return s
 }
 
+// certAdded is a DATETIME as parseTime reads it: the shop's wall clock labelled UTC.
 var certAdded = time.Date(2026, 12, 10, 9, 30, 0, 0, time.UTC)
+
+var warsaw, _ = time.LoadLocation("Europe/Warsaw")
 
 func certRow(mod ...func(*entity.Certificate)) *entity.Certificate {
 	r := &entity.Certificate{
@@ -63,7 +67,7 @@ func TestPlanCertificate(t *testing.T) {
 	allFields := map[string]any{
 		"Certificate_Status": "Очікує перевірки",
 		"Certificate_Reason": "",
-		"Certificate_Date":   "2026-12-10",
+		"Certificate_Date":   "2026-12-10T09:30:00+01:00",
 		"Certificate_ID":     int64(7),
 		"Site_Customer_ID":   int64(45),
 	}
@@ -89,7 +93,7 @@ func TestPlanCertificate(t *testing.T) {
 			wantFields: map[string]any{
 				"Certificate_Status": "Очікує перевірки",
 				"Certificate_Reason": "",
-				"Certificate_Date":   "2026-12-10",
+				"Certificate_Date":   "2026-12-10T09:30:00+01:00",
 				"Certificate_ID":     int64(7),
 			},
 			wantUpload: []string{"a1b2c3", "d4e5f6"},
@@ -115,9 +119,9 @@ func TestPlanCertificate(t *testing.T) {
 			}),
 			uploaded: map[string]bool{"a1b2c3": true, "d4e5f6": true},
 			wantFields: map[string]any{
-				"Certificate_Status": "Відхилений",
+				"Certificate_Status": "Відхилений / Потрібне уточнення",
 				"Certificate_Reason": "нечитабельний скан",
-				"Certificate_Date":   "2026-12-10",
+				"Certificate_Date":   "2026-12-10T09:30:00+01:00",
 				"Certificate_ID":     int64(7),
 				"Site_Customer_ID":   int64(45),
 			},
@@ -125,7 +129,7 @@ func TestPlanCertificate(t *testing.T) {
 		{
 			name: "shop echoes a verdict set in Zoho: not written back",
 			row: certRow(func(r *entity.Certificate) {
-				r.Synced, r.ZohoStatus, r.ZohoReason = true, "Відхилений", "прострочений"
+				r.Synced, r.ZohoStatus, r.ZohoReason = true, "Відхилений / Потрібне уточнення", "прострочений"
 				r.Status, r.AdminComment = entity.CertificateRejected, "прострочений"
 			}),
 			uploaded: map[string]bool{"a1b2c3": true, "d4e5f6": true},
@@ -134,6 +138,21 @@ func TestPlanCertificate(t *testing.T) {
 			name:       "older certificate of the customer: files only",
 			row:        certRow(func(r *entity.Certificate) { r.Latest = false }),
 			wantUpload: []string{"a1b2c3", "d4e5f6"},
+		},
+		{
+			name: "reason longer than the Zoho field: cut to 2000",
+			row: certRow(func(r *entity.Certificate) {
+				r.Synced, r.ZohoStatus = true, "Очікує перевірки"
+				r.Status, r.AdminComment = entity.CertificateRejected, strings.Repeat("я", 2100)
+			}),
+			uploaded: map[string]bool{"a1b2c3": true, "d4e5f6": true},
+			wantFields: map[string]any{
+				"Certificate_Status": "Відхилений / Потрібне уточнення",
+				"Certificate_Reason": strings.Repeat("я", 2000),
+				"Certificate_Date":   "2026-12-10T09:30:00+01:00",
+				"Certificate_ID":     int64(7),
+				"Site_Customer_ID":   int64(45),
+			},
 		},
 		{
 			name:      "unknown status",
@@ -157,7 +176,7 @@ func TestPlanCertificate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			plan, err := planCertificate(tt.row, tt.uploaded, s)
+			plan, err := planCertificate(tt.row, tt.uploaded, s, warsaw)
 			if tt.permanent || tt.wantErr != nil {
 				var perm permanentError
 				if !errors.As(err, &perm) {
@@ -348,7 +367,7 @@ func TestProcessCertificates_NoDuplicateAttachments(t *testing.T) {
 	if len(z.updates) != 2 {
 		t.Fatalf("contact updated %d times, want 2 (upload, rejection)", len(z.updates))
 	}
-	if got := z.updates[1]["Certificate_Status"]; got != "Відхилений" {
+	if got := z.updates[1]["Certificate_Status"]; got != "Відхилений / Потрібне уточнення" {
 		t.Errorf("second update status = %v, want Відхилений", got)
 	}
 	if errText, ok := repo.synced[7]; !ok || errText != "" {
@@ -442,10 +461,10 @@ func TestUpdateCertificateStatus(t *testing.T) {
 		},
 		{
 			name:       "rejected with a reason, label in another case",
-			update:     entity.CertificateStatusUpdate{ContactID: "C", CertificateID: 8, Status: "відхилений", Reason: "нечитабельний скан", ModifiedTime: "t1"},
+			update:     entity.CertificateStatusUpdate{ContactID: "C", CertificateID: 8, Status: "відхилений / потрібне уточнення", Reason: "нечитабельний скан", ModifiedTime: "t1"},
 			wantBody:   `{"certificate_id":8,"status":2,"admin_comment":"нечитабельний скан"}`,
 			wantKey:    "zoho-cert-8-t1",
-			wantStatus: "Відхилений",
+			wantStatus: "Відхилений / Потрібне уточнення",
 		},
 		{
 			name:       "back to pending",
@@ -522,7 +541,7 @@ func TestUpdateCertificateStatus_RedeliveryKeepsTheJob(t *testing.T) {
 func TestUpdateCertificateStatus_NewerWins(t *testing.T) {
 	q := &fakeCertQueue{fakeNotifyQueue: *newFakeNotifyQueue()}
 	c := certTestCore(t, newFakeCertRepo(), &fakeCertZoho{}, q, nil)
-	for i, st := range []string{"Відхилений", "Підтверджений"} {
+	for i, st := range []string{"Відхилений / Потрібне уточнення", "Підтверджений"} {
 		u := entity.CertificateStatusUpdate{CertificateID: 7, Status: st, ModifiedTime: fmt.Sprint("t", i)}
 		if err := c.UpdateCertificateStatus(&u); err != nil {
 			t.Fatal(err)

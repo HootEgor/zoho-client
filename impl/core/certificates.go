@@ -46,6 +46,9 @@ type CertificateQueue interface {
 
 const certificateMaxAttempts = 30
 
+// certificateReasonLimit is the length of the contact's reason field (textarea, 2000).
+const certificateReasonLimit = 2000
+
 // fileToken is how the shop names a stored file; anything else is not a file it wrote.
 var fileToken = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 
@@ -93,7 +96,10 @@ type certificatePlan struct {
 // latest certificate of a customer, and are written only when they differ from what the contact
 // holds as far as this service knows: the shop's echo of a status a manager set in Zoho is not
 // pushed back. Files already attached are never attached again.
-func planCertificate(row *entity.Certificate, uploaded map[string]bool, s *config.CertificateSettings) (certificatePlan, error) {
+//
+// loc is the shop's timezone: OpenCart sets the session time_zone to it, so a DATETIME holds that
+// wall clock, while parseTime reads it as UTC.
+func planCertificate(row *entity.Certificate, uploaded map[string]bool, s *config.CertificateSettings, loc *time.Location) (certificatePlan, error) {
 	if row.FilesErr != nil {
 		return certificatePlan{}, permanent("files: %v", row.FilesErr)
 	}
@@ -101,7 +107,7 @@ func planCertificate(row *entity.Certificate, uploaded map[string]bool, s *confi
 	if !ok {
 		return certificatePlan{}, permanent("status %d: %w", row.Status, entity.ErrUnknownCertificateStatus)
 	}
-	plan := certificatePlan{Status: label, Reason: strings.TrimSpace(row.AdminComment)}
+	plan := certificatePlan{Status: label, Reason: truncateRunes(strings.TrimSpace(row.AdminComment), certificateReasonLimit)}
 
 	for _, f := range row.Files {
 		if !fileToken.MatchString(f.File) {
@@ -120,7 +126,7 @@ func planCertificate(row *entity.Certificate, uploaded map[string]bool, s *confi
 		fields[s.Fields.Reason] = plan.Reason
 	}
 	if s.Fields.Date != "" {
-		fields[s.Fields.Date] = row.DateAdded.Format(time.DateOnly)
+		fields[s.Fields.Date] = wallClock(row.DateAdded, loc).Format(time.RFC3339)
 	}
 	if s.Fields.CertificateID != "" {
 		fields[s.Fields.CertificateID] = row.CertificateID
@@ -151,6 +157,22 @@ func certificateContactDetails(row *entity.Certificate) *entity.ClientDetails {
 		d.FirstName, d.LastName = "", d.FirstName
 	}
 	return d
+}
+
+// wallClock re-reads the digits of a DATETIME scanned as UTC in the shop's timezone.
+func wallClock(t time.Time, loc *time.Location) time.Time {
+	if loc == nil {
+		loc = time.UTC
+	}
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(), 0, loc)
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }
 
 func splitName(name string) (first, last string) {
@@ -217,7 +239,11 @@ func (c *Core) syncCertificate(log *slog.Logger, row *entity.Certificate) error 
 	if err != nil {
 		return err
 	}
-	plan, err := planCertificate(row, uploaded, c.certs)
+	var loc *time.Location
+	if c.site != nil {
+		loc = c.site.Location
+	}
+	plan, err := planCertificate(row, uploaded, c.certs, loc)
 	if err != nil {
 		return err
 	}
@@ -331,7 +357,8 @@ func (c *Core) UpdateCertificateStatus(u *entity.CertificateStatusUpdate) error 
 		ver = time.Now().UTC().Format("20060102T150405.000000000Z")
 	}
 	key := fmt.Sprintf("zoho-cert-%d-%s", u.CertificateID, ver)
-	req := entity.CertificateStatusRequest{CertificateID: u.CertificateID, Status: status, AdminComment: u.Reason}
+	reason := truncateRunes(u.Reason, certificateReasonLimit)
+	req := entity.CertificateStatusRequest{CertificateID: u.CertificateID, Status: status, AdminComment: reason}
 	job, err := entity.NewCertificateJob(key, req, u.ContactID, time.Now())
 	if err != nil {
 		return err
@@ -349,7 +376,7 @@ func (c *Core) UpdateCertificateStatus(u *entity.CertificateStatusUpdate) error 
 	if err = c.certQueue.DropPendingCertificateJobs(u.CertificateID, key); err != nil {
 		log.With(sl.Err(err)).Warn("older pending certificate statuses not dropped")
 	}
-	if err = c.certRepo.SetCertificateZohoState(u.CertificateID, u.ContactID, label, u.Reason); err != nil {
+	if err = c.certRepo.SetCertificateZohoState(u.CertificateID, u.ContactID, label, reason); err != nil {
 		log.With(sl.Err(err)).Warn("certificate state not recorded: the shop's update will be written back to Zoho")
 	}
 	log.With(slog.String("key", key)).Info("certificate status queued for the shop")

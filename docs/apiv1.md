@@ -434,7 +434,7 @@ includes B2B orders, which are marked and skipped rather than synced.
       "contact_id": "739178000064455061",
       "customer_id": 45,
       "certificate_id": 7,
-      "status": "Відхилений",
+      "status": "Відхилений / Потрібне уточнення",
       "reason": "Скан нечитабельний",
       "modified_time": "2026-12-14T15:00:00+01:00"
     }
@@ -442,11 +442,11 @@ includes B2B orders, which are marked and skipped rather than synced.
   ```
   | Field | Required | Meaning |
   |---|---|---|
-  | `certificate_id` | yes | contact field `certificates.fields.certificate_id` — the shop's row |
+  | `certificate_id` | yes | contact field `CertificateID` (`certificates.fields.certificate_id`) — the shop's row |
   | `status` | yes | picklist value; must be one of `certificates.statuses` |
   | `reason` | no | written to `admin_comment`; empty clears it |
   | `contact_id` | no | the contact's id, for the log |
-  | `customer_id` | no | `certificates.fields.site_customer_id`, for the log |
+  | `customer_id` | no | contact field `SiteClientID`, for the log |
   | `modified_time` | no, recommended | the contact's `Modified_Time`; makes each change its own queue key, so a repeat of one delivery is not queued twice |
 - **Response:** `200` once queued. `400` for a missing `certificate_id`/`status` or a status
   not in the map (e.g. «Не завантажений») — nothing is queued and a retry cannot help. `500` when
