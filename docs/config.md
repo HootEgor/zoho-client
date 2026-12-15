@@ -108,6 +108,10 @@ Defaults live in `config.DefaultSiteSettings()`, which is also what the tests bu
 | `customer_poll_interval` | `300` | Customer sync interval, seconds |
 | `nip_custom_field_id` | `"2"` | `oc_custom_field` id holding the buyer's tax number |
 | `post_terminal_field` | `field29` | `oc_order_simple_fields` column with the parcel-locker code |
+| `other_recipient.flag_field` | — | `oc_order_simple_fields` column of the «Отримувач — інша особа» switch; empty = off |
+| `other_recipient.name_field` / `phone_field` | — | Columns with the recipient's name (required with the flag) / phone (optional). A column missing in the table is warned at startup and read as empty |
+| `other_recipient.yes_values` | — | Switch values meaning "another person", e.g. `[Так, Yes]` |
+| `other_recipient.note` | `Отримувач — інша особа` | Heads the Sales Order Description of such an order |
 | `shipping_item_uid` | `cd3cc23c-…` | `oc_product.product_uid` carriage is billed as |
 | `currencies` | `[PLN, EUR]` | Currencies an order may be placed in |
 | `order_statuses.poll` | `[1,2,5,17,22,23]` | `order_status_id` values that trigger a sync |

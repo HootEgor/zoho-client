@@ -68,8 +68,10 @@ type SiteSettings struct {
 
 	NipCustomFieldID  string
 	PostTerminalField string
-	ShippingItemUID   string
-	Currencies        []string
+	// OtherRecipient is the checkout's «recipient is another person» block; nil when off.
+	OtherRecipient  *OtherRecipientFields
+	ShippingItemUID string
+	Currencies      []string
 
 	PollStatuses    []int
 	StatusNew       int
@@ -240,6 +242,18 @@ func (c *Config) SiteSettings() (*SiteSettings, error) {
 	if site.PostTerminalField != "" {
 		s.PostTerminalField = site.PostTerminalField
 	}
+	if or := site.OtherRecipient; or.FlagField != "" {
+		s.OtherRecipient = &OtherRecipientFields{
+			FlagField:  or.FlagField,
+			NameField:  or.NameField,
+			PhoneField: or.PhoneField,
+			YesValues:  or.YesValues,
+			Note:       or.Note,
+		}
+		if s.OtherRecipient.Note == "" {
+			s.OtherRecipient.Note = "Отримувач — інша особа"
+		}
+	}
 	if site.ShippingItemUID != "" {
 		s.ShippingItemUID = site.ShippingItemUID
 	}
@@ -403,9 +417,20 @@ func (s *SiteSettings) validate() error {
 		}
 	}
 	// The prefix is spliced into SQL as an identifier.
-	for _, r := range s.CashRegisterPrefix {
-		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			return fmt.Errorf("site.cash_register.prefix %q: only letters, digits and underscores", s.CashRegisterPrefix)
+	if !isIdentifier(s.CashRegisterPrefix) {
+		return fmt.Errorf("site.cash_register.prefix %q: only letters, digits and underscores", s.CashRegisterPrefix)
+	}
+	if or := s.OtherRecipient; or != nil {
+		if or.NameField == "" {
+			return fmt.Errorf("site.other_recipient.name_field must be set with flag_field")
+		}
+		if len(or.YesValues) == 0 {
+			return fmt.Errorf("site.other_recipient.yes_values must not be empty")
+		}
+		for _, col := range []string{or.FlagField, or.NameField, or.PhoneField} {
+			if !isIdentifier(col) {
+				return fmt.Errorf("site.other_recipient: column %q: only letters, digits and underscores", col)
+			}
 		}
 	}
 	if s.Payments {
@@ -566,13 +591,24 @@ func (s *SiteSettings) PaymentStatusKeyByName(picklistValue string) string {
 // Returns an empty string when nothing matches, so omitempty drops the field and the record stays
 // at -None- for a manager to fill in.
 func (s *SiteSettings) PostType(shippingCode, shippingMethod string) string {
-	if key := postKeyFromMethod(shippingMethod); key != "" {
-		return s.postTypes[key]
-	}
-	if key, ok := s.shippingCodeMap[shippingCode]; ok {
+	if key := s.PostKey(shippingCode, shippingMethod); key != "" {
 		return s.postTypes[key]
 	}
 	return ""
+}
+
+// PostKey resolves the logical post-type key PostType looks up, by the same rules.
+func (s *SiteSettings) PostKey(shippingCode, shippingMethod string) string {
+	if key := postKeyFromMethod(shippingMethod); key != "" {
+		return key
+	}
+	return s.shippingCodeMap[shippingCode]
+}
+
+// IsNovaPoshta reports whether the order ships by Nova Poshta, whose waybill takes the
+// recipient's branch from the Sales Order.
+func (s *SiteSettings) IsNovaPoshta(shippingCode, shippingMethod string) bool {
+	return strings.HasPrefix(s.PostKey(shippingCode, shippingMethod), "nova_poshta")
 }
 
 // postKeyFromMethod derives a logical post-type key from a shipping method name in any of the
@@ -645,4 +681,36 @@ func (s *SiteSettings) PaymentForm(paymentCode string) (form string, ok bool) {
 // never set it does not warn about every order.
 func (s *SiteSettings) PaymentFormsConfigured() bool {
 	return len(s.paymentForms) > 0
+}
+
+// OtherRecipientFields locates the checkout's «Отримувач — інша особа» block in
+// oc_order_simple_fields. PhoneField may be empty: the shop then asks for the name only.
+type OtherRecipientFields struct {
+	FlagField  string
+	NameField  string
+	PhoneField string
+	YesValues  []string
+	// Note heads the Sales Order Description, so a manager sees the recipient is someone else.
+	Note string
+}
+
+// IsYes reports whether a flag column value means the recipient is another person.
+func (f *OtherRecipientFields) IsYes(value string) bool {
+	value = strings.TrimSpace(value)
+	for _, y := range f.YesValues {
+		if strings.EqualFold(value, y) {
+			return true
+		}
+	}
+	return false
+}
+
+// isIdentifier reports whether s is safe to splice into SQL as an identifier. Empty is allowed.
+func isIdentifier(s string) bool {
+	for _, r := range s {
+		if !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			return false
+		}
+	}
+	return true
 }

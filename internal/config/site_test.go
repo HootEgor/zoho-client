@@ -167,6 +167,32 @@ func TestSiteSettings_ValidationErrors(t *testing.T) {
 			wantErr: "zoho.payment_statuses is missing key",
 		},
 		{
+			name: "other recipient without a name column",
+			mutate: func(c *Config) {
+				c.Site.OtherRecipient.FlagField = "field30"
+				c.Site.OtherRecipient.YesValues = []string{"Так"}
+			},
+			wantErr: "site.other_recipient.name_field",
+		},
+		{
+			name: "other recipient without yes values",
+			mutate: func(c *Config) {
+				c.Site.OtherRecipient.FlagField = "field30"
+				c.Site.OtherRecipient.NameField = "field31"
+			},
+			wantErr: "site.other_recipient.yes_values",
+		},
+		{
+			name: "other recipient column that is not an identifier",
+			mutate: func(c *Config) {
+				c.Site.OtherRecipient.FlagField = "field30"
+				c.Site.OtherRecipient.NameField = "field31"
+				c.Site.OtherRecipient.PhoneField = "field36; DROP"
+				c.Site.OtherRecipient.YesValues = []string{"Так"}
+			},
+			wantErr: "site.other_recipient: column",
+		},
+		{
 			name: "cash register prefix that is not an identifier",
 			mutate: func(c *Config) {
 				c.Site.CashRegister.Prefix = "cr_; DROP"
@@ -430,5 +456,44 @@ func TestOrderStatusAliases(t *testing.T) {
 	}
 	if got := s.OrderStatusName(5); got != "Перевірка та збір" {
 		t.Errorf("OrderStatusName(5) = %q, want the map's name, not the alias", got)
+	}
+}
+
+func TestSiteSettings_OtherRecipient(t *testing.T) {
+	off, err := (&Config{}).SiteSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.OtherRecipient != nil {
+		t.Errorf("OtherRecipient = %+v on a config without it, want nil", off.OtherRecipient)
+	}
+
+	c := &Config{}
+	c.Site.OtherRecipient.FlagField = "field30"
+	c.Site.OtherRecipient.NameField = "field31"
+	c.Site.OtherRecipient.YesValues = []string{"Так", "Yes"}
+	on, err := c.SiteSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if on.OtherRecipient.Note != "Отримувач — інша особа" {
+		t.Errorf("Note = %q, want the default", on.OtherRecipient.Note)
+	}
+
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{"Так", true},
+		{"Yes", true},
+		{" yes ", true},
+		{"Ні", false},
+		{"No", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := on.OtherRecipient.IsYes(tt.value); got != tt.want {
+			t.Errorf("IsYes(%q) = %t, want %t", tt.value, got, tt.want)
+		}
 	}
 }

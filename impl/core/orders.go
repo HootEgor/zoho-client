@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strings"
 	"time"
 	"zohoclient/entity"
 	"zohoclient/internal/lib/sl"
@@ -687,6 +688,8 @@ func (c *Core) buildZohoOrder(oc *entity.CheckoutParams, contactID string) (enti
 		chunkedItems = chunkSlice(remaining, c.site.ChunkSize)
 	}
 
+	recipient := c.recipientFields(oc)
+
 	return entity.ZohoOrder{
 		ContactName:  entity.ContactName{ID: contactID},
 		OrderedItems: orderedItems,
@@ -697,7 +700,7 @@ func (c *Core) buildZohoOrder(oc *entity.CheckoutParams, contactID string) (enti
 		DiscountP:       0,
 		CouponTitle:     oc.CouponTitle,
 		CouponValue:     round2(couponAmount),
-		Description:     oc.Comment,
+		Description:     recipient.Description,
 		CustomerNo:      "",
 		ShippingState:   "",
 		Tax:             0,
@@ -724,19 +727,75 @@ func (c *Core) buildZohoOrder(oc *entity.CheckoutParams, contactID string) (enti
 		Location:           c.site.ZohoLocation,
 		OrderSource:        c.site.ZohoOrderSource,
 		Postcode:           oc.ClientDetails.ZipCode,
-		RecipientCountry:   oc.ClientDetails.Country,
+		RecipientCountry:   recipient.Country,
 		RecipientRegion:    oc.ClientDetails.Region,
 		RecipientCity:      oc.ClientDetails.City,
 		RecipientAddress:   oc.ClientDetails.Street,
 		RecipientCityId:    recipientCityId(oc.ClientDetails),
 		PostTerminal:       oc.PostTerminal,
+		RecipientBranch:    recipient.Branch,
 		PostType:           c.site.PostType(oc.ShippingCode, oc.ShippingMethod),
-		RecipientName:      oc.ClientDetails.RecipientName(),
-		RecipientPhone:     entity.UsablePhone(oc.ClientDetails.Phone),
-		RecipientEmail:     oc.ClientDetails.Email,
+		RecipientName:      recipient.Name,
+		RecipientPhone:     recipient.Phone,
+		RecipientEmail:     recipient.Email,
 		PaymentForm:        c.paymentForm(oc),
 		PosID:              oc.PosID,
 	}, chunkedItems
+}
+
+// recipientFields are the Sales Order fields describing who receives the parcel.
+type recipientFields struct {
+	Name, Phone, Email, Country string
+	// Branch is «Отделение получателя»; set only for Nova Poshta.
+	Branch string
+	// Description is the order comment, headed by a note when the recipient is another person.
+	Description string
+}
+
+// recipientFields resolves the recipient. By default it is the customer, named from the delivery
+// address. When the customer ticked «Отримувач — інша особа», every recipient field carries that
+// person's details instead and the comment says so: what the shop does not ask for (the e-mail,
+// the phone on a checkout without the field) stays empty rather than falling back to the
+// customer's, because these fields go onto the waybill. The country is the delivery country in
+// both cases.
+func (c *Core) recipientFields(oc *entity.CheckoutParams) recipientFields {
+	r := recipientFields{
+		Name:        oc.ClientDetails.RecipientName(),
+		Phone:       entity.UsablePhone(oc.ClientDetails.Phone),
+		Email:       oc.ClientDetails.Email,
+		Country:     oc.ClientDetails.Country,
+		Description: oc.Comment,
+	}
+	if c.site.IsNovaPoshta(oc.ShippingCode, oc.ShippingMethod) {
+		r.Branch = oc.PostTerminal
+	}
+	other := oc.OtherRecipient
+	if other == nil || c.site.OtherRecipient == nil {
+		return r
+	}
+	r.Name = other.Name
+	r.Phone = entity.UsablePhone(other.Phone)
+	r.Email = ""
+
+	note := c.site.OtherRecipient.Note
+	if details := joinNonEmpty(", ", other.Name, other.Phone); details != "" {
+		note += ": " + details
+	}
+	if r.Description != "" {
+		note += "\n" + r.Description
+	}
+	r.Description = note
+	return r
+}
+
+func joinNonEmpty(sep string, parts ...string) string {
+	out := parts[:0:0]
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, sep)
 }
 
 func recipientCityId(client *entity.ClientDetails) string {

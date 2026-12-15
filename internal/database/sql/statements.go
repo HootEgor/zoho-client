@@ -316,9 +316,19 @@ func (s *MySql) stmtInsertTranzzoTask() (*sql.Stmt, error) {
 }
 
 func (s *MySql) stmtSelectOrderSimpleFields() (*sql.Stmt, error) {
+	col := func(name string) string {
+		if name == "" {
+			return "''"
+		}
+		return fmt.Sprintf("IFNULL(%s, '')", name)
+	}
+	var flag, name, phone string
+	if rc := s.recipientCols; rc != nil {
+		flag, name, phone = rc.FlagField, rc.NameField, rc.PhoneField
+	}
 	query := fmt.Sprintf(
-		`SELECT IFNULL(%s, '') FROM %sorder_simple_fields WHERE order_id = ?`,
-		s.site.PostTerminalField,
+		`SELECT %s, %s, %s, %s FROM %sorder_simple_fields WHERE order_id = ?`,
+		col(s.site.PostTerminalField), col(flag), col(name), col(phone),
 		s.prefix,
 	)
 	return s.prepareStmt("selectOrderSimpleFields", query)

@@ -66,6 +66,17 @@ type Config struct {
 		NipCustomFieldID string `yaml:"nip_custom_field_id" env-default:""`
 		// PostTerminalField is the oc_order_simple_fields column holding the parcel-locker code.
 		PostTerminalField string `yaml:"post_terminal_field" env-default:""`
+		// OtherRecipient names the oc_order_simple_fields columns of the checkout's «Отримувач —
+		// інша особа» block. FlagField empty switches the block off.
+		OtherRecipient struct {
+			FlagField  string `yaml:"flag_field" env-default:""`
+			NameField  string `yaml:"name_field" env-default:""`
+			PhoneField string `yaml:"phone_field" env-default:""`
+			// YesValues are the flag column's values meaning "another person" (one per language).
+			YesValues []string `yaml:"yes_values"`
+			// Note heads the Sales Order Description of such an order.
+			Note string `yaml:"note" env-default:""`
+		} `yaml:"other_recipient"`
 		// ShippingItemUID is the oc_product.product_uid of the pseudo-product carriage is billed as.
 		ShippingItemUID string   `yaml:"shipping_item_uid" env-default:""`
 		Currencies      []string `yaml:"currencies"`

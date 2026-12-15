@@ -54,6 +54,14 @@ site:
   customer_poll_interval: 300    # Customer sync interval, seconds
   nip_custom_field_id: "2"       # oc_custom_field id holding the buyer's tax number (NIP)
   post_terminal_field: field29   # oc_order_simple_fields column holding the parcel-locker code
+  # Checkout block «recipient is another person» (oc_order_simple_fields columns). Off unless
+  # flag_field is set; then the recipient fields of the Sales Order carry that person's details.
+  # other_recipient:
+  #   flag_field: field30
+  #   name_field: field31
+  #   phone_field: field36         # optional
+  #   yes_values: [Так, Yes]       # flag values meaning "another person"
+  #   note: Отримувач — інша особа # heads the Description (this is the default)
   shipping_item_uid: cd3cc23c-6dfb-11ec-b75f-00155d018000  # oc_product.product_uid carriage is billed as
   currencies: [PLN, EUR]         # Currencies an order may be placed in
   order_statuses:

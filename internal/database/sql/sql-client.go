@@ -35,6 +35,9 @@ type MySql struct {
 	statements map[string]*sql.Stmt
 	mu         sync.Mutex
 	log        *slog.Logger
+	// recipientCols are the site.other_recipient columns found in oc_order_simple_fields, resolved
+	// once at startup; a column the table lacks is "" and reads as empty. nil when the block is off.
+	recipientCols *config.OtherRecipientFields
 }
 
 func NewSQLClient(conf *config.Config, site *config.SiteSettings, log *slog.Logger) (*MySql, error) {
@@ -151,7 +154,41 @@ func NewSQLClient(conf *config.Config, site *config.SiteSettings, log *slog.Logg
 		}
 	}
 
+	if err = sdb.resolveRecipientColumns(); err != nil {
+		return nil, err
+	}
+
 	return sdb, nil
+}
+
+// resolveRecipientColumns checks the configured other-recipient columns against
+// oc_order_simple_fields. Simple adds a column only once its field is saved in the shop's
+// settings, so a missing one is a warning, not a failure: without the flag column the block is
+// off, without the name or phone column that value reads as empty.
+func (s *MySql) resolveRecipientColumns() error {
+	or := s.site.OtherRecipient
+	if or == nil {
+		return nil
+	}
+	cols, err := s.loadTableStructure("order_simple_fields")
+	if err != nil {
+		return fmt.Errorf("read order_simple_fields structure: %w", err)
+	}
+	resolved := *or
+	for _, col := range []*string{&resolved.FlagField, &resolved.NameField, &resolved.PhoneField} {
+		if *col == "" {
+			continue
+		}
+		if _, ok := cols[*col]; !ok {
+			s.log.With(slog.String("column", *col)).Warn("other recipient: column missing in order_simple_fields")
+			*col = ""
+		}
+	}
+	if resolved.FlagField == "" {
+		return nil
+	}
+	s.recipientCols = &resolved
+	return nil
 }
 
 func (s *MySql) Close() {
@@ -636,10 +673,9 @@ func (s *MySql) addOrderData(orderId int64, order *entity.CheckoutParams) (*enti
 	if err != nil {
 		return nil, fmt.Errorf("get order products: %w", err)
 	}
-	// get post terminal number
-	order.PostTerminal, err = s.OrderPostTerminal(orderId)
+	order.PostTerminal, order.OtherRecipient, err = s.OrderSimpleFields(orderId)
 	if err != nil {
-		return nil, fmt.Errorf("get post terminal: %w", err)
+		return nil, fmt.Errorf("get simple fields: %w", err)
 	}
 	if s.site.CashRegister {
 		order.PosID, err = s.OrderPosId(orderId)
@@ -651,22 +687,35 @@ func (s *MySql) addOrderData(orderId int64, order *entity.CheckoutParams) (*enti
 	return order, nil
 }
 
-// OrderPostTerminal fetches the post terminal number from oc_order_simple_fields, reading the
-// column named by site.post_terminal_field.
-func (s *MySql) OrderPostTerminal(orderId int64) (string, error) {
+// OrderSimpleFields reads the order's checkout fields from oc_order_simple_fields: the post
+// terminal (column per site.post_terminal_field) and, when site.other_recipient is on and the
+// customer ticked it, the other recipient.
+func (s *MySql) OrderSimpleFields(orderId int64) (string, *entity.OtherRecipient, error) {
 	stmt, err := s.stmtSelectOrderSimpleFields()
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	var value string
-	err = stmt.QueryRow(orderId).Scan(&value)
+	var terminal, flag, name, phone string
+	err = stmt.QueryRow(orderId).Scan(&terminal, &flag, &name, &phone)
 	if err == sql.ErrNoRows {
-		return "", nil
+		return "", nil, nil
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return strings.TrimSpace(value), nil
+	return strings.TrimSpace(terminal), otherRecipient(s.recipientCols, flag, name, phone), nil
+}
+
+// otherRecipient returns the recipient the simple fields describe, or nil when the block is off
+// or the flag does not say "another person".
+func otherRecipient(cols *config.OtherRecipientFields, flag, name, phone string) *entity.OtherRecipient {
+	if cols == nil || !cols.IsYes(flag) {
+		return nil
+	}
+	return &entity.OtherRecipient{
+		Name:  strings.Join(strings.Fields(name), " "),
+		Phone: strings.TrimSpace(phone),
+	}
 }
 
 // scanOrderFromRows scans a single row into CheckoutParams and returns the zoho_id.

@@ -63,6 +63,8 @@ type CheckoutParams struct {
 	// Payment data populated from wfsync columns in oc_order table.
 	// wfsync is an external service that writes Stripe webhook data into OpenCart.
 	PostTerminal string `json:"post_terminal,omitempty" bson:"post_terminal,omitempty"` // parcel-locker code from oc_order_simple_fields (column per site.post_terminal_field)
+	// OtherRecipient is set when the customer ticked «Отримувач — інша особа» at checkout.
+	OtherRecipient *OtherRecipient `json:"other_recipient,omitempty" bson:"other_recipient,omitempty"`
 
 	PaymentStatus    string `json:"payment_status,omitempty" bson:"payment_status,omitempty"`         // wf_payment_status: Stripe status string (e.g. "succeeded", "pending")
 	PaymentId        string `json:"payment_id,omitempty" bson:"payment_id,omitempty"`                 // wf_payment_id: Stripe PaymentIntent ID (pi_xxx)
@@ -355,4 +357,11 @@ func UsablePhone(phone string) string {
 		return ""
 	}
 	return phone
+}
+
+// OtherRecipient is the person a parcel goes to when it is not the customer. The shop asks for a
+// name and, depending on its checkout settings, a phone; it never asks for an e-mail.
+type OtherRecipient struct {
+	Name  string `json:"name,omitempty" bson:"name,omitempty"`
+	Phone string `json:"phone,omitempty" bson:"phone,omitempty"`
 }

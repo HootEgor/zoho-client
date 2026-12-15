@@ -41,10 +41,14 @@ type ZohoOrder struct {
 	RecipientAddress   string          `json:"A0d3aa57fb7d0fc67725ca891b3965663,omitempty"`
 	RecipientCityId    string          `json:"A4ec4d0d585096ba020b4400761a90d5f,omitempty"`
 	PostTerminal       string          `json:"A6994cbefd0422b84c177176fa76fd602,omitempty"`
+	// RecipientBranch is «Отделение получателя (Номер или строка)», the Nova Poshta branch or
+	// parcel terminal the waybill is addressed to. PostTerminal keeps the same value as information.
+	RecipientBranch string `json:"A89c4e8d2d936c1caf0738207933fa0e3,omitempty"`
 	PostType           string          `json:"Post_type,omitempty"`
 	// RecipientName, RecipientPhone and RecipientEmail («ФИО / Телефон / E-mail получателя») come
 	// from the OpenCart order, not from the Contact: an upserted Contact matched by email or phone
-	// may carry someone else's name, and these fields go onto the waybill.
+	// may carry someone else's name, and these fields go onto the waybill. For an order whose
+	// recipient is another person they hold that person's details, never the customer's.
 	RecipientName  string `json:"A0887ffac4e3b73fb6168af580709fd74,omitempty"`
 	RecipientPhone string `json:"A737a105054835f9641fb492dda0c26c3,omitempty"`
 	RecipientEmail string `json:"A4fe667f6f70c0892ac7e10ed209260b8,omitempty"`
