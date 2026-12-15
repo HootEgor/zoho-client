@@ -23,10 +23,11 @@ const (
 	// code (novaposhta.novaposhta), one method name — so only the courier variant can be told
 	// apart, and then only when the name says so. Europe is left to shipping_code_map: it needs a
 	// module code of its own before anything can resolve to it.
-	PostKeyNovaPoshtaBranch  = "nova_poshta_branch"
-	PostKeyNovaPoshtaCourier = "nova_poshta_courier"
-	PostKeyNovaPoshtaEU      = "nova_poshta_eu"
-	PostKeyUkrposhtaIntl     = "ukrposhta_intl"
+	PostKeyNovaPoshtaBranch   = "nova_poshta_branch"
+	PostKeyNovaPoshtaTerminal = "nova_poshta_terminal"
+	PostKeyNovaPoshtaCourier  = "nova_poshta_courier"
+	PostKeyNovaPoshtaEU       = "nova_poshta_eu"
+	PostKeyUkrposhtaIntl      = "ukrposhta_intl"
 )
 
 // Payment sources. A shop's payment facts either come from the wfsync service, which writes the
@@ -186,10 +187,11 @@ func DefaultSiteSettings() *SiteSettings {
 			PostKeyDHLCourier:     "DHL (кур'єр)",
 			PostKeyPickup:         "Самовивіз",
 
-			PostKeyNovaPoshtaBranch:  "Нова Пошта (до відділення)",
-			PostKeyNovaPoshtaCourier: "Нова Пошта (кур'єр)",
-			PostKeyNovaPoshtaEU:      "Нова Пошта (Європа)",
-			PostKeyUkrposhtaIntl:     "Укрпошта (міжнародна)",
+			PostKeyNovaPoshtaBranch:   "Нова Пошта (до відділення)",
+			PostKeyNovaPoshtaTerminal: "Нова Пошта (поштомат)",
+			PostKeyNovaPoshtaCourier:  "Нова Пошта (кур'єр)",
+			PostKeyNovaPoshtaEU:       "Нова Пошта (Європа)",
+			PostKeyUkrposhtaIntl:      "Укрпошта (міжнародна)",
 		},
 		paymentStatus: map[string]string{
 			entity.PaymentKeyCreated:    "Створено",
@@ -605,10 +607,15 @@ func (s *SiteSettings) PostKey(shippingCode, shippingMethod string) string {
 	return s.shippingCodeMap[shippingCode]
 }
 
-// IsNovaPoshta reports whether the order ships by Nova Poshta, whose waybill takes the
-// recipient's branch from the Sales Order.
-func (s *SiteSettings) IsNovaPoshta(shippingCode, shippingMethod string) bool {
-	return strings.HasPrefix(s.PostKey(shippingCode, shippingMethod), "nova_poshta")
+// IsNovaPoshtaBranch reports whether the order ships to a Nova Poshta branch or parcel terminal,
+// the deliveries whose shipping address is the branch itself. A courier or Europe delivery is
+// addressed to a street, so it is not one of them.
+func (s *SiteSettings) IsNovaPoshtaBranch(shippingCode, shippingMethod string) bool {
+	switch s.PostKey(shippingCode, shippingMethod) {
+	case PostKeyNovaPoshtaBranch, PostKeyNovaPoshtaTerminal:
+		return true
+	}
+	return false
 }
 
 // postKeyFromMethod derives a logical post-type key from a shipping method name in any of the

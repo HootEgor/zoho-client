@@ -461,8 +461,11 @@ docs/                       # API documentation (apiv1.md, config.md)
   recipient fields with *that* person's details and heads the Description with the note; what the
   shop does not ask (e-mail, a missing phone) stays **empty** — never the customer's. A configured
   column missing from the table is warned at startup and read as empty.
-- «Отделение получателя» (`A89c4e8d…`) gets `PostTerminal` for Nova Poshta only
-  (`SiteSettings.IsNovaPoshta`); `PostTerminal` itself (information) is still sent for every carrier.
+- «Отделение получателя» (`A89c4e8d…`) gets `shipping_address_1` (`ClientDetails.Street`) only for
+  a Nova Poshta branch or parcel terminal (`SiteSettings.IsNovaPoshtaBranch`: keys
+  `nova_poshta_branch` / `nova_poshta_terminal`). Courier and Europe are addressed to a street, so
+  they get nothing. field29 (`PostTerminal`) is always NULL on .ua; it is still sent as information
+  for every carrier.
 
 **B2B Orders**
 - Identified by `customer_group_id` via `SiteSettings.IsB2B()` (config `site.b2b_group_ids`)

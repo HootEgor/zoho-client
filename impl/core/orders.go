@@ -746,7 +746,7 @@ func (c *Core) buildZohoOrder(oc *entity.CheckoutParams, contactID string) (enti
 // recipientFields are the Sales Order fields describing who receives the parcel.
 type recipientFields struct {
 	Name, Phone, Email, Country string
-	// Branch is «Отделение получателя»; set only for Nova Poshta.
+	// Branch is «Отделение получателя»; set only for a Nova Poshta branch or parcel terminal.
 	Branch string
 	// Description is the order comment, headed by a note when the recipient is another person.
 	Description string
@@ -766,8 +766,8 @@ func (c *Core) recipientFields(oc *entity.CheckoutParams) recipientFields {
 		Country:     oc.ClientDetails.Country,
 		Description: oc.Comment,
 	}
-	if c.site.IsNovaPoshta(oc.ShippingCode, oc.ShippingMethod) {
-		r.Branch = oc.PostTerminal
+	if c.site.IsNovaPoshtaBranch(oc.ShippingCode, oc.ShippingMethod) {
+		r.Branch = oc.ClientDetails.Street
 	}
 	other := oc.OtherRecipient
 	if other == nil || c.site.OtherRecipient == nil {

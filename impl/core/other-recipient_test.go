@@ -11,13 +11,17 @@ import (
 func TestRecipientFields(t *testing.T) {
 	uaSite := uaRecipientSite(t)
 	const comment = "Тест , Чи потрібно телефонувати?: Так, Отримувач — інша особа: Так, Ім'я отримувача: Пархоменко Ольга"
-	const npBranch = "Відділення №1: вул. Миру, 10/3"
+	// Order 200102: on .ua the branch is the delivery address, field29 (PostTerminal) stays NULL.
+	const npBranch = "Відділення №49 (до 30 кг на одне місце): вул. Вінграновського, 56а/1"
+	const npTerminal = "Поштомат №5521: вул. Хрещатик, 22 (під'їзд 1)"
+	const street = "вул. Миру, 10/3"
 
 	tests := []struct {
 		name   string
 		site   *config.SiteSettings
 		method string
 		code   string
+		street string
 		other  *entity.OtherRecipient
 		want   recipientFields
 	}{
@@ -85,6 +89,49 @@ func TestRecipientFields(t *testing.T) {
 			},
 		},
 		{
+			name:   "Filterit branch (200102)",
+			site:   uaSite,
+			method: "Відділення",
+			code:   "filterit0.filterit0",
+			want: recipientFields{
+				Name: "Софія тест Пархоменко тест", Phone: "+380 98 102 1897", Email: "sofia@example.com",
+				Country: "Україна", Branch: npBranch, Description: comment,
+			},
+		},
+		{
+			name:   "Filterit parcel terminal",
+			site:   uaSite,
+			method: "Поштомат",
+			code:   "filterit0.filterit1",
+			street: npTerminal,
+			want: recipientFields{
+				Name: "Софія тест Пархоменко тест", Phone: "+380 98 102 1897", Email: "sofia@example.com",
+				Country: "Україна", Branch: npTerminal, Description: comment,
+			},
+		},
+		{
+			name:   "Filterit courier: the address is a street, no branch",
+			site:   uaSite,
+			method: "Кур'єр",
+			code:   "filterit0.filterit2",
+			street: street,
+			want: recipientFields{
+				Name: "Софія тест Пархоменко тест", Phone: "+380 98 102 1897", Email: "sofia@example.com",
+				Country: "Україна", Description: comment,
+			},
+		},
+		{
+			name:   "Nova Post Europe: no branch",
+			site:   uaSite,
+			method: "Nova Post",
+			code:   "filterit3.filterit0",
+			street: street,
+			want: recipientFields{
+				Name: "Софія тест Пархоменко тест", Phone: "+380 98 102 1897", Email: "sofia@example.com",
+				Country: "Україна", Description: comment,
+			},
+		},
+		{
 			name:   "Nova Poshta resolved by shipping code",
 			site:   uaSite,
 			method: "",
@@ -98,15 +145,19 @@ func TestRecipientFields(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Core{log: slog.New(slog.NewTextHandler(io.Discard, nil)), site: tt.site}
+			street := tt.street
+			if street == "" {
+				street = npBranch
+			}
 			oc := &entity.CheckoutParams{
 				Comment:        comment,
 				ShippingCode:   tt.code,
 				ShippingMethod: tt.method,
-				PostTerminal:   npBranch,
 				OtherRecipient: tt.other,
 				ClientDetails: &entity.ClientDetails{
 					FirstName: "Софія тест", LastName: "Пархоменко тест",
 					Phone: "+380 98 102 1897", Email: "sofia@example.com", Country: "Україна",
+					Street: street,
 				},
 			}
 			if got := c.recipientFields(oc); got != tt.want {
@@ -123,11 +174,15 @@ func TestBuildZohoOrder_OtherRecipient(t *testing.T) {
 	oc.ShippingMethod = "Нова Пошта"
 	oc.ShippingCode = "novaposhta.novaposhta"
 	oc.PostTerminal = "5a39e542-e1c2-11e3-8c4a-0050568002cf"
+	oc.ClientDetails.Street = "Відділення №49 (до 30 кг на одне місце): вул. Вінграновського, 56а/1"
 	oc.OtherRecipient = &entity.OtherRecipient{Name: "Пархоменко Ольга"}
 
 	order, _ := c.buildZohoOrder(oc, "CONTACT1")
-	if order.RecipientBranch != oc.PostTerminal || order.PostTerminal != oc.PostTerminal {
-		t.Errorf("branch/terminal = %q/%q, want both %q", order.RecipientBranch, order.PostTerminal, oc.PostTerminal)
+	if order.RecipientBranch != oc.ClientDetails.Street {
+		t.Errorf("RecipientBranch = %q, want the delivery address %q", order.RecipientBranch, oc.ClientDetails.Street)
+	}
+	if order.PostTerminal != oc.PostTerminal {
+		t.Errorf("PostTerminal = %q, want %q", order.PostTerminal, oc.PostTerminal)
 	}
 	if order.RecipientName != "Пархоменко Ольга" || order.RecipientPhone != "" || order.RecipientEmail != "" {
 		t.Errorf("recipient = %q/%q/%q", order.RecipientName, order.RecipientPhone, order.RecipientEmail)
@@ -145,7 +200,13 @@ func TestBuildZohoOrder_OtherRecipient(t *testing.T) {
 func uaRecipientSite(t *testing.T) *config.SiteSettings {
 	t.Helper()
 	conf := &config.Config{}
-	conf.Site.ShippingCodeMap = map[string]string{"novaposhta.novaposhta": config.PostKeyNovaPoshtaBranch}
+	conf.Site.ShippingCodeMap = map[string]string{
+		"novaposhta.novaposhta": config.PostKeyNovaPoshtaBranch,
+		"filterit0.filterit0":   config.PostKeyNovaPoshtaBranch,
+		"filterit0.filterit1":   config.PostKeyNovaPoshtaTerminal,
+		"filterit0.filterit2":   config.PostKeyNovaPoshtaCourier,
+		"filterit3.filterit0":   config.PostKeyNovaPoshtaEU,
+	}
 	conf.Site.OtherRecipient.FlagField = "field30"
 	conf.Site.OtherRecipient.NameField = "field31"
 	conf.Site.OtherRecipient.PhoneField = "field36"
