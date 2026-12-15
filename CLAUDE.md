@@ -452,7 +452,7 @@ docs/                       # API documentation (apiv1.md, config.md)
 - In Zoho the workflow `sync_NP_fields` runs on every create/edit and touches these fields; if it
   copies them from the Contact unconditionally it overwrites what we send.
 - «Отримувач — інша особа» (UA, `site.other_recipient`, T25210c39): Simple's switch/name/phone
-  columns in `oc_order_simple_fields` (field30/31/36). When ticked, `recipientFields` fills the
+  columns in `oc_order_simple_fields` (`shipping_field30/31/36` on UA, T6ca463be). When ticked, `recipientFields` fills the
   recipient fields with *that* person's details and heads the Description with the note; what the
   shop does not ask (e-mail, a missing phone) stays **empty** — never the customer's. A configured
   column missing from the table is warned at startup and read as empty.

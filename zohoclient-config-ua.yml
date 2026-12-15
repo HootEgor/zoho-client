@@ -54,11 +54,12 @@ site:
   nip_custom_field_id: "2"
   post_terminal_field: field29
   # Simple's «Отримувач — інша особа» block (dark-opencart docs/sql/2026-12-simple-settings-patch.py):
-  # field30 is the switch, field31 / field36 the recipient's name / phone. The shop asks no e-mail.
+  # shipping_field30 is the switch, shipping_field31 / shipping_field36 the recipient's name / phone
+  # (T6ca463be). payment_field31/36 duplicate them — not read. The shop asks no e-mail.
   other_recipient:
-    flag_field: field30
-    name_field: field31
-    phone_field: field36
+    flag_field: shipping_field30
+    name_field: shipping_field31
+    phone_field: shipping_field36
     yes_values: [Так, Yes]
   # Same catalogue as shop 1, so the same carriage pseudo-product — and the same Zoho product,
   # since both shops sync into one Zoho org.
