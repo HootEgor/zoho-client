@@ -162,6 +162,11 @@ type Core struct {
 	certs        *config.CertificateSettings
 	readFile     func(name string) ([]byte, error)
 
+	// Letter 5 timer (notify.expired_unpaid). expirySeen is touched only by its own goroutine.
+	expiryRepo ExpiryRepository
+	expiry     *config.ExpiredUnpaidSettings
+	expirySeen map[int64]bool
+
 	// orderSync records what the last completed pass of the poller did. Written by the poll
 	// goroutine, read by the status report from an HTTP or Telegram goroutine.
 	orderSync   orderSyncStats
@@ -361,6 +366,7 @@ func (c *Core) Start() {
 	}
 
 	c.startNotifyWorker()
+	c.startExpiredUnpaid()
 
 	// Separate goroutine for MongoDB cleanup (runs every 12 hours)
 	go func() {

@@ -154,6 +154,16 @@ notify:
   accepted_status: 5
   max_attempts: 30
   timeout: 30
+  # Letter 5 «Замовлення втратило силу» (Ta8e7a818): a bank-transfer order still in an awaiting
+  # status 7 days after its proforma letter. dry-run only logs the candidates: the automatic
+  # cancellation waits for the sales department's approval; switch to on once agreed.
+  # Payment counts as received once a manager moves the order on (17 «Оплачено, формування ТТН»).
+  expired_unpaid:
+    mode: dry-run
+    payment_codes: [filterit.0]
+    days: 7
+    awaiting_statuses: [1, 2, 5, 19]
+    interval: 3600
 # Certificates (T11a08660): oc_customer_certificate -> Zoho contact fields and attachments, the
 # manager's verdict back through api/notify/certificate (key: notify.key). Contact fields: T87c29085.
 # files_dir is <OpenCart DIR_UPLOAD>certificates and must be readable by this service's user.

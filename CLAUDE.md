@@ -310,6 +310,14 @@ docs/                       # API documentation (apiv1.md, config.md)
   (`entity.RejectionReasonCode`). «інше» needs `rejection_note`, which Zoho has no field for →
   direct write + error. «Доукомплектація»/`new_offer` waits for Zoho fields (type, term);
   `expired_unpaid` belongs to the 7-day timer (Ta8e7a818). The contract has no "no letter" code.
+- Letter 5 timer (`notify.expired_unpaid`, `impl/core/expired-unpaid.go`): bank-transfer orders
+  (`payment_codes`) still in `awaiting_statuses` `days` after `oc_order.proforma_mail_sent_at`.
+  "Paid" = the order left those statuses (a manager sets 17 in Zoho) or a held/paid
+  `wf_payment_status`; wfsync's bank `payment_facts` are not consulted. Once per order rests on
+  the fixed key `timer-<order_id>-expired_unpaid` (never re-inserted, whatever the job's fate),
+  not on the status. The worker drops the job if the order left the awaiting statuses before an
+  attempt, and never writes the cancellation directly. `mode: dry-run` logs each candidate once
+  per process.
 - The shop's types are strict (422 otherwise): ids/quantity/term_days are JSON numbers, amounts are
   strings (`entity.Amount`). Unused fields are sent as `null`.
 - Calls live in Mongo `notify_queue`, `_id` = idempotency key `zoho-<zoho_id>-<mail_code>-<Modified_Time>`.

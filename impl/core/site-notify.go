@@ -67,7 +67,7 @@ func (c *Core) notifyEnabled() bool {
 //     not a refusal to accept (the customer withdrew, a duplicate order) and sends nothing.
 //
 // «Доукомплектація» (letter 4) waits for Zoho fields carrying the offer type and term; letter 5
-// belongs to the 7-day timer (Ta8e7a818).
+// belongs to the 7-day timer (expired-unpaid.go).
 func (c *Core) planNotify(log *slog.Logger, order *entity.ApiOrder, orderId int64,
 	params *entity.CheckoutParams, fromStatus, toStatus int, modified time.Time) *entity.NotifyRequest {
 	if !c.notifyEnabled() {
@@ -274,6 +274,19 @@ func (c *Core) processNotifyJob(job *entity.NotifyJob) {
 		slog.String("idempotency_key", job.Key),
 	)
 
+	if job.MailCode == entity.MailExpiredUnpaid {
+		if why := c.expiredUnpaidStale(job); why != "" {
+			job.State = entity.NotifyFailed
+			job.LastError = "dropped: " + why
+			job.UpdatedAt = time.Now()
+			log.With(slog.String("reason", why)).Info("expired_unpaid dropped before sending")
+			if err := c.notifyQueue.SaveNotifyJob(job); err != nil {
+				log.With(sl.Err(err)).Error("notify job state not saved")
+			}
+			return
+		}
+	}
+
 	job.Attempts++
 	resp, err := c.notifier.Notify([]byte(job.Body))
 	outcome := classifyNotify(resp, err)
@@ -356,6 +369,9 @@ func (c *Core) reconcileNotifyStatus(log *slog.Logger, job *entity.NotifyJob, cu
 		}
 		target, comment = job.LatestStatus, "Restored via API after a delayed letter"
 	case sent || job.StatusWritten || job.LatestStatus == job.ToStatus:
+		return
+	case job.MailCode == entity.MailExpiredUnpaid:
+		// The cancellation is the letter's own consequence: without the letter it is not made.
 		return
 	case current == job.FromStatus && current != job.ToStatus:
 		target, comment = job.ToStatus, "Updated via API"

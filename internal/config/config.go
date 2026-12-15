@@ -192,6 +192,19 @@ type Config struct {
 		MaxAttempts int `yaml:"max_attempts" env-default:"30"`
 		// Timeout of one call, in seconds; the shop sends the mail (with a PDF) inside it.
 		Timeout int `yaml:"timeout" env-default:"30"`
+		// ExpiredUnpaid is the 7-day timer of letter 5 (Ta8e7a818). Resolved by ExpiredUnpaidSettings().
+		ExpiredUnpaid struct {
+			// Mode: off | dry-run (log the candidates, queue nothing) | on.
+			Mode string `yaml:"mode" env-default:"off"`
+			// PaymentCodes are the oc_order.payment_code values of a bank transfer.
+			PaymentCodes []string `yaml:"payment_codes"`
+			// Days after oc_order.proforma_mail_sent_at.
+			Days int `yaml:"days" env-default:"7"`
+			// AwaitingStatuses: an order is unpaid only while it sits in one of them.
+			AwaitingStatuses []int `yaml:"awaiting_statuses"`
+			// Interval of the tick, in seconds.
+			Interval int `yaml:"interval" env-default:"3600"`
+		} `yaml:"expired_unpaid"`
 	} `yaml:"notify"`
 	// Certificates syncs the professional certificates customers upload on the shop
 	// (oc_customer_certificate) to their Zoho contact, and a manager's verdict back. Off by default.

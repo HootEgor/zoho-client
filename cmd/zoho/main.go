@@ -162,6 +162,37 @@ func main() {
 		}
 	}
 
+	// Letter 5: bank-transfer orders still unpaid 7 days after the proforma letter.
+	expiry, err := conf.ExpiredUnpaidSettings(site.StatusCanceled)
+	if err != nil {
+		lg.With(sl.Err(err)).Error("invalid notify.expired_unpaid configuration")
+		os.Exit(1)
+	}
+	if expiry != nil {
+		hasColumn := false
+		if db != nil {
+			hasColumn, err = db.OrderHasColumn("proforma_mail_sent_at")
+			if err != nil {
+				lg.With(sl.Err(err)).Error("expired_unpaid: oc_order structure not read")
+			}
+		}
+		switch {
+		case db == nil:
+			lg.Error("expired_unpaid disabled: needs mysql")
+		case !hasColumn:
+			lg.Error("expired_unpaid disabled: oc_order.proforma_mail_sent_at missing")
+		default:
+			handler.SetExpiredUnpaid(db, expiry)
+			lg.With(
+				slog.String("mode", expiry.Mode),
+				slog.Any("payment_codes", expiry.PaymentCodes),
+				slog.Any("awaiting_statuses", expiry.AwaitingStatuses),
+				slog.Duration("after", expiry.After),
+				slog.Int("status_to", site.StatusCanceled),
+			).Info("expired_unpaid timer enabled")
+		}
+	}
+
 	// Certificates go from the shop to the customers' Zoho contacts; a manager's verdict comes back
 	// through the same queue as the letters, to the shop's api/notify/certificate.
 	certSettings, err := conf.CertificateSettings()

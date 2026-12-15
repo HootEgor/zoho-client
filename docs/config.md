@@ -285,6 +285,29 @@ directly if the order is still where it was. A webhook arriving while a letter w
 status on the pending job (`latest_status`), and that status is put back once the letter is done,
 so a late letter cannot leave the order on an older status. Dry-run neither queues nor sends.
 
+### `notify.expired_unpaid` — letter 5 timer (Ta8e7a818)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mode` | `off` | `off`, `dry-run` (log each candidate once per process, queue nothing), `on` (needs `notify.enabled`) |
+| `payment_codes` | — | `oc_order.payment_code` of a bank transfer (`filterit.0` on .com) |
+| `days` | `7` | Age of `oc_order.proforma_mail_sent_at` (written by the shop with the proforma letter) |
+| `awaiting_statuses` | — | The order counts as unpaid only while in one of these; must not hold the canceled status |
+| `interval` | `3600` | Seconds between ticks |
+
+"Paid" is the order status: a manager records the transfer by moving the Sales Order on
+(«Оплачено, формування ТТН» → 17), which takes it out of `awaiting_statuses`. A held or paid
+`wf_payment_status` also counts. The age is computed by MySQL (`TIMESTAMPDIFF` against its own
+`NOW()`), the clock the shop wrote the column with.
+
+A candidate is queued as `expired_unpaid` with `order_status_id` = `site.order_statuses.canceled`
+under the fixed key `timer-<order_id>-expired_unpaid`, so it is queued once per order whatever
+became of the job; the shop also sends this letter once per order. Before every attempt the
+worker re-reads the status and drops the job if the order left the awaiting statuses. Unlike the
+other letters the cancellation is never written directly when the shop fails: no letter, no
+cancellation. The service refuses to start on an invalid section, and the timer stays off when
+`proforma_mail_sent_at` is missing from `oc_order`.
+
 ## `certificates`
 
 Professional certificates customers (and guests) upload on the shop (`oc_customer_certificate`)
