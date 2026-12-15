@@ -8,10 +8,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"time"
 	"zohoclient/entity"
 	"zohoclient/internal/config"
 	"zohoclient/internal/lib/sl"
 )
+
+// productRepoClient bounds each lookup, so a hung repository cannot stall the product fill.
+var productRepoClient = &http.Client{Timeout: 15 * time.Second}
 
 type ProductRepo struct {
 	login    string
@@ -71,7 +75,7 @@ func (p *ProductRepo) GetProductZohoID(productUID string) (string, error) {
 
 	req.Header.Set("Authorization", fmt.Sprintf("Basic %s", p.getBase64Auth()))
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := productRepoClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("send request: %w", err)
 	}
@@ -90,7 +94,10 @@ func (p *ProductRepo) GetProductZohoID(productUID string) (string, error) {
 	}
 
 	if !apiResp.Success {
-		return "", fmt.Errorf("API returned error: %s", apiResp.Message)
+		return "", fmt.Errorf("%w: %s", entity.ErrProductNotInRepo, apiResp.Message)
+	}
+	if apiResp.Data.Id == "" {
+		return "", entity.ErrProductNotInRepo
 	}
 
 	return apiResp.Data.Id, nil

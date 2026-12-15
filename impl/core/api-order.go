@@ -261,7 +261,7 @@ func (c *Core) UpdateOrder(orderDetails *entity.ApiOrder) error {
 		return nil
 	}
 
-	err = c.repo.UpdateOrderWithTransaction(txData)
+	err = c.applyWithProductFill(log, txData, orderDetails.ZohoID)
 	if err != nil {
 		log.With(sl.Err(err)).Error("failed to update order")
 		return fmt.Errorf("failed to update order: %w", err)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 
 	"github.com/ilyakaznacheev/cleanenv"
 )
@@ -166,6 +167,11 @@ type Config struct {
 		// one Zoho product id per site, so without it the default site's ids come back. It is an
 		// opaque code, not a number: keep it quoted in YAML so leading zeros read as intentional.
 		SiteCode string `yaml:"site_code" env-default:""`
+		// FillInterval is how often products with a uid but no Zoho id are looked up again; the
+		// first pass runs at startup. 0 disables the fill.
+		FillInterval time.Duration `yaml:"fill_interval" env-default:"6h"`
+		// FillRate caps the fill's requests to the repository, per second.
+		FillRate float64 `yaml:"fill_rate" env-default:"5"`
 	} `yaml:"prod_repo"`
 	Listen struct {
 		BindIP string `yaml:"bind_ip" env-default:"127.0.0.1"`

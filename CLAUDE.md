@@ -176,6 +176,11 @@ docs/                       # API documentation (apiv1.md, config.md)
 - `prod_repo.site_code` scopes the lookup: `GET /bot/product/{uid}?site={site_code}`. The repository
   holds one Zoho product id per site, so a lookup without it returns the default site's ids and Zoho
   rejects the resulting Sales Order with `FILTER_CRITERIA_NOT_SATISFIED`. Empty omits the parameter.
+- `Core.startProductFill` (`impl/core/product-zoho-ids.go`) fills `zoho_id` for every product with a
+  uid at startup and every `prod_repo.fill_interval`, rate-limited by `fill_rate`. An order webhook
+  that hits `entity.ProductNotFoundError` fills and retries the transaction once
+  (`applyWithProductFill`, Tff57690e) — a manager can add a product to a Zoho order that was never
+  ordered on the site.
 - Only products with an empty `oc_product.zoho_id` are fetched. A database seeded from another shop
   carries that shop's ids and must have them cleared to be re-fetched.
 

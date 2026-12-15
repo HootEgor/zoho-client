@@ -391,6 +391,41 @@ func (s *MySql) GetProductZohoIdByUid(productUID string) (string, error) {
 	return zohoId, nil
 }
 
+// ProductWithoutZohoID is a shop product that has a 1C uid but no Zoho product id yet.
+type ProductWithoutZohoID struct {
+	ID   int64
+	UID  string
+	Name string
+}
+
+// ProductsWithoutZohoID lists the products whose Zoho id can be looked up by uid but has not been
+// stored yet.
+func (s *MySql) ProductsWithoutZohoID() ([]ProductWithoutZohoID, error) {
+	query := fmt.Sprintf(`
+		SELECT p.product_id, p.product_uid, IFNULL(pd.name, '')
+		FROM %sproduct p
+		LEFT JOIN %sproduct_description pd ON pd.product_id = p.product_id AND pd.language_id = %d
+		WHERE IFNULL(p.product_uid, '') <> '' AND IFNULL(p.zoho_id, '') = ''
+		ORDER BY p.product_id
+	`, s.prefix, s.prefix, s.site.LanguageID)
+
+	rows, err := s.db.Query(query)
+	if err != nil {
+		return nil, fmt.Errorf("query products without zoho_id: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var products []ProductWithoutZohoID
+	for rows.Next() {
+		var p ProductWithoutZohoID
+		if err := rows.Scan(&p.ID, &p.UID, &p.Name); err != nil {
+			return nil, fmt.Errorf("scan product without zoho_id: %w", err)
+		}
+		products = append(products, p)
+	}
+	return products, rows.Err()
+}
+
 // GetProductByUid returns product name and zoho_id by product_uid.
 // Returns empty strings if product not found.
 func (s *MySql) GetProductByUid(productUID string) (name string, zohoId string, err error) {
@@ -991,11 +1026,9 @@ func (s *MySql) UpdateOrderWithTransaction(data OrderUpdateTransaction) error {
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
+	// Unconditional: several early returns below do not go through err, and an open transaction
+	// would keep the order row locked FOR UPDATE. After Commit this is a no-op (ErrTxDone).
+	defer func() { _ = tx.Rollback() }()
 
 	// Get current order status for order_history. FOR UPDATE locks the order row so
 	// concurrent webhooks for the same order serialize through this transaction
@@ -1047,7 +1080,7 @@ func (s *MySql) UpdateOrderWithTransaction(data OrderUpdateTransaction) error {
 			return fmt.Errorf("get rows affected: %w", err)
 		}
 		if rowsAffected < 1 {
-			return fmt.Errorf("product not found in database (zoho_id: %s)", item.ZohoID)
+			return &entity.ProductNotFoundError{ZohoID: item.ZohoID}
 		}
 	}
 

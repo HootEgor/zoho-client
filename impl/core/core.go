@@ -36,6 +36,7 @@ type Repository interface {
 	UpdateProductZohoId(productUID string, zohoId string) error
 	GetProductZohoIdByUid(productUID string) (string, error)
 	GetProductByUid(productUID string) (name string, zohoId string, err error)
+	ProductsWithoutZohoID() ([]sql.ProductWithoutZohoID, error)
 
 	GetOrderZohoModifiedTime(orderId int64) (time.Time, error)
 	SetOrderZohoModifiedTime(orderId int64, t time.Time) error
@@ -135,6 +136,13 @@ type Core struct {
 	log                *slog.Logger
 	stopCh             chan struct{}
 
+	// Product Zoho id fill (prod_repo.fill_*). fillSem lets one pass run at a time; fillMisses,
+	// touched only by the pass holding it, records when a uid was last not in the repository.
+	fillInterval time.Duration
+	fillRate     float64
+	fillSem      chan struct{}
+	fillMisses   map[string]time.Time
+
 	// fops caches FOPs record ids by Tranzzo checkout id; only hits are cached.
 	fops   map[string]string
 	fopsMu sync.Mutex
@@ -197,6 +205,10 @@ func New(log *slog.Logger, conf config.Config, site *config.SiteSettings) *Core 
 		keys:            make(map[string]string),
 		stopCh:          make(chan struct{}),
 		ssLastProcessed: make(map[string]time.Time),
+		fillInterval:    conf.ProdRepo.FillInterval,
+		fillRate:        conf.ProdRepo.FillRate,
+		fillSem:         make(chan struct{}, 1),
+		fillMisses:      make(map[string]time.Time),
 	}
 }
 
@@ -367,6 +379,7 @@ func (c *Core) Start() {
 
 	c.startNotifyWorker()
 	c.startExpiredUnpaid()
+	c.startProductFill()
 
 	// Separate goroutine for MongoDB cleanup (runs every 12 hours)
 	go func() {

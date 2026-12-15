@@ -174,6 +174,11 @@ prod_repo:
   password: repo_password
   prod_url: repo_base_url
   # Scopes product lookups to this shop: GET /bot/product/{uid}?site={site_code}. The repository
+  # Products with a 1C uid but no Zoho id are looked up at startup and then every fill_interval
+  # (0 disables), at most fill_rate requests a second. An order update from Zoho that names such a
+  # product also triggers a short fill before it is retried once.
+  fill_interval: 6h
+  fill_rate: 5
   # holds one Zoho product id per site, so leaving this empty omits the parameter and the default
   # site's ids come back. An opaque code, not a number — keep it quoted (e.g. "00005").
   site_code: ""

@@ -386,3 +386,18 @@ from another shop those ids are the other shop's, and clearing them
 - a `zoho.order_status_map` with no entry for `order_statuses.new`
 - a `zoho.payment_statuses` missing any logical payment state, when `features.payments` is on
 - a `payments.source` that is neither `wfsync` nor `tranzzo`, when `features.payments` is on
+
+## `prod_repo.fill_interval`, `prod_repo.fill_rate`
+
+`oc_product.zoho_id` used to be filled only when a product went to Zoho in a site order, so a
+product a manager added to a Sales Order in Zoho, never ordered on the site, made the order webhook
+fail. Now every product with a non-empty `product_uid` and an empty `zoho_id` is looked up in the
+repository at startup and every `fill_interval` (default `6h`, `0` disables), at most `fill_rate`
+requests a second (default `5`). Each pass logs `product zoho_id fill done` with `candidates`,
+`checked`, `filled`, `not_found`, `failed`.
+
+When an order webhook still names a Zoho id no product carries, the update rolls back, a fill runs
+for up to 20 s (products named like the Sales Order's lines first, recent misses skipped) and the
+update is retried once. A product still missing fails the update with its Zoho id and its name from
+the Sales Order.
+
