@@ -13,7 +13,8 @@ import (
 
 // ExpiryRepository is the expired_unpaid timer's view of the shop database.
 type ExpiryRepository interface {
-	UnpaidProformaOrders(paymentCodes []string, statuses []int) ([]sql.UnpaidProformaOrder, error)
+	UnpaidProformaOrders(paymentCodes []string, statuses, paidStatuses []int) ([]sql.UnpaidProformaOrder, error)
+	OrderEverInStatus(orderID int64, statuses []int) (bool, error)
 }
 
 // SetExpiredUnpaid enables the letter 5 timer (Ta8e7a818): a bank-transfer order whose proforma
@@ -53,6 +54,8 @@ func expirySkip(o sql.UnpaidProformaOrder, s *config.ExpiredUnpaidSettings, site
 		return "status no longer awaits payment"
 	case wfPaymentArrived(site, o.WfPaymentStatus):
 		return "payment recorded in wf_payment_status"
+	case o.EverPaid:
+		return "payment status seen in order history"
 	case o.Age < s.After:
 		return "proforma letter not old enough"
 	}
@@ -78,7 +81,7 @@ func (c *Core) ProcessExpiredUnpaid() {
 		return
 	}
 	log := c.log.With(sl.Module("core.expired_unpaid"), slog.String("mode", c.expiry.Mode))
-	orders, err := c.expiryRepo.UnpaidProformaOrders(c.expiry.PaymentCodes, c.expiry.AwaitingStatuses)
+	orders, err := c.expiryRepo.UnpaidProformaOrders(c.expiry.PaymentCodes, c.expiry.AwaitingStatuses, c.expiry.PaidStatuses)
 	if err != nil {
 		log.With(sl.Err(err)).Error("unpaid proforma orders not read")
 		return
@@ -153,6 +156,7 @@ func (c *Core) enqueueExpiredUnpaid(log *slog.Logger, o sql.UnpaidProformaOrder)
 // expiredUnpaidStale reports why a queued letter 5 must not go out any more, "" if it still must.
 // It runs before every attempt: a payment a manager records while the job waits or retries moves
 // the order out of the awaiting statuses, and the customer must not then be told it expired.
+// A paid status in the order history drops it too, even if the order is back in an awaiting one.
 func (c *Core) expiredUnpaidStale(job *entity.NotifyJob) string {
 	if !c.expiryEnabled() || c.expiry.DryRun() {
 		return "expired_unpaid timer is not on"
@@ -163,6 +167,14 @@ func (c *Core) expiredUnpaidStale(job *entity.NotifyJob) string {
 	}
 	if !c.expiry.Awaiting(params.StatusId) {
 		return fmt.Sprintf("order moved to status %d, no longer awaiting payment", params.StatusId)
+	}
+	everPaid, err := c.expiryRepo.OrderEverInStatus(job.OrderID, c.expiry.PaidStatuses)
+	if err != nil {
+		// The letter cancels the order: unable to rule out a payment, it must not go out.
+		return "order history not read: " + err.Error()
+	}
+	if everPaid {
+		return "payment status seen in order history"
 	}
 	return ""
 }

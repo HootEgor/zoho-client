@@ -187,6 +187,7 @@ func main() {
 				slog.String("mode", expiry.Mode),
 				slog.Any("payment_codes", expiry.PaymentCodes),
 				slog.Any("awaiting_statuses", expiry.AwaitingStatuses),
+				slog.Any("paid_statuses", expiry.PaidStatuses),
 				slog.Duration("after", expiry.After),
 				slog.Int("status_to", site.StatusCanceled),
 			).Info("expired_unpaid timer enabled")

@@ -208,6 +208,9 @@ type Config struct {
 			Days int `yaml:"days" env-default:"7"`
 			// AwaitingStatuses: an order is unpaid only while it sits in one of them.
 			AwaitingStatuses []int `yaml:"awaiting_statuses"`
+			// PaidStatuses: an order that has ever been in one of them (oc_order_history) is paid,
+			// whatever its status now. Empty turns the history check off.
+			PaidStatuses []int `yaml:"paid_statuses"`
 			// Interval of the tick, in seconds.
 			Interval int `yaml:"interval" env-default:"3600"`
 		} `yaml:"expired_unpaid"`

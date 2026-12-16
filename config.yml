@@ -211,7 +211,10 @@ notify:
     mode: off
     payment_codes: [filterit.0]
     days: 7
-    awaiting_statuses: [1, 2, 5, 19]
+    awaiting_statuses: [1, 2, 19]
+    # An order ever in one of these (oc_order_history) is paid, whatever its status now: an
+    # awaiting status may come after the payment (17 → 5). Must not overlap awaiting_statuses.
+    paid_statuses: [17]
     # Seconds between ticks.
     interval: 3600
 # Certificate sync: oc_customer_certificate -> Zoho contact (fields + attachments), the

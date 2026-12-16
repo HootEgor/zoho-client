@@ -21,7 +21,10 @@ type ExpiredUnpaidSettings struct {
 	// After is the age of proforma_mail_sent_at from which an unpaid order expires.
 	After            time.Duration
 	AwaitingStatuses []int
-	Interval         time.Duration
+	// PaidStatuses mark an order paid once it has ever been in one of them: an awaiting status
+	// can also come after the payment (17 → 5 on orders 18461, 18524). Empty: history not read.
+	PaidStatuses []int
+	Interval     time.Duration
 }
 
 // DryRun reports whether candidates are only logged.
@@ -50,6 +53,7 @@ func (c *Config) ExpiredUnpaidSettings(canceled int) (*ExpiredUnpaidSettings, er
 		Mode:             mode,
 		After:            time.Duration(e.Days) * 24 * time.Hour,
 		AwaitingStatuses: e.AwaitingStatuses,
+		PaidStatuses:     e.PaidStatuses,
 		Interval:         time.Duration(e.Interval) * time.Second,
 	}
 	for _, code := range e.PaymentCodes {
@@ -71,6 +75,11 @@ func (c *Config) ExpiredUnpaidSettings(canceled int) (*ExpiredUnpaidSettings, er
 	}
 	if s.Awaiting(canceled) {
 		return nil, fmt.Errorf("notify.expired_unpaid.awaiting_statuses: %d is the canceled status", canceled)
+	}
+	for _, st := range s.PaidStatuses {
+		if s.Awaiting(st) {
+			return nil, fmt.Errorf("notify.expired_unpaid.paid_statuses: %d is also an awaiting status", st)
+		}
 	}
 	if mode == ExpiredUnpaidOn && !c.Notify.Enabled {
 		return nil, fmt.Errorf("notify.expired_unpaid.mode on needs notify.enabled")

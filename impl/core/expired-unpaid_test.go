@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 	"zohoclient/entity"
@@ -13,20 +14,33 @@ import (
 const day = 24 * time.Hour
 
 type fakeExpiryRepo struct {
-	orders []sql.UnpaidProformaOrder
-	err    error
+	orders     []sql.UnpaidProformaOrder
+	err        error
+	paidArg    []int
+	everPaid   map[int64]bool
+	historyErr error
 }
 
-func (r *fakeExpiryRepo) UnpaidProformaOrders([]string, []int) ([]sql.UnpaidProformaOrder, error) {
+func (r *fakeExpiryRepo) UnpaidProformaOrders(_ []string, _, paid []int) ([]sql.UnpaidProformaOrder, error) {
+	r.paidArg = paid
 	return r.orders, r.err
 }
 
+func (r *fakeExpiryRepo) OrderEverInStatus(orderID int64, statuses []int) (bool, error) {
+	if r.historyErr != nil {
+		return false, r.historyErr
+	}
+	return len(statuses) > 0 && r.everPaid[orderID], nil
+}
+
+// 5 stays awaiting here on purpose: it is the status orders 18461 and 18524 returned to after 17.
 func expirySettings(mode string) *config.ExpiredUnpaidSettings {
 	return &config.ExpiredUnpaidSettings{
 		Mode:             mode,
 		PaymentCodes:     []string{"filterit.0"},
 		After:            7 * day,
 		AwaitingStatuses: []int{1, 2, 5, 19},
+		PaidStatuses:     []int{17},
 		Interval:         time.Hour,
 	}
 }
@@ -62,6 +76,9 @@ func TestExpirySkip(t *testing.T) {
 		{"abandoned card session does not count", with(func(o *sql.UnpaidProformaOrder) { o.WfPaymentStatus = "canceled" }), true},
 		{"not a transfer: stripe", with(func(o *sql.UnpaidProformaOrder) { o.PaymentCode = "stripe" }), false},
 		{"not a transfer: cod", with(func(o *sql.UnpaidProformaOrder) { o.PaymentCode = "cod" }), false},
+		{"paid once, back in 5 (18461)", with(func(o *sql.UnpaidProformaOrder) { o.StatusID = 5; o.EverPaid = true }), false},
+		{"paid once, back in 2", with(func(o *sql.UnpaidProformaOrder) { o.EverPaid = true }), false},
+		{"never paid, in 5", with(func(o *sql.UnpaidProformaOrder) { o.StatusID = 5; o.EverPaid = false }), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,6 +124,13 @@ func TestProcessExpiredUnpaid(t *testing.T) {
 		{name: "given up: not again", mode: config.ExpiredUnpaidOn,
 			orders: []sql.UnpaidProformaOrder{unpaid(10, 8*day)},
 			prior:  map[string]string{"timer-10-expired_unpaid": entity.NotifyFailed}},
+		{name: "paid status in history: not queued", mode: config.ExpiredUnpaidOn,
+			orders: []sql.UnpaidProformaOrder{func() sql.UnpaidProformaOrder {
+				o := unpaid(10, 8*day)
+				o.EverPaid = true
+				return o
+			}(), unpaid(11, 8*day)},
+			wantKeys: []string{"timer-11-expired_unpaid"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -152,6 +176,14 @@ func TestProcessExpiredUnpaid_RepeatedTickQueuesOnce(t *testing.T) {
 	}
 }
 
+func TestProcessExpiredUnpaid_PassesPaidStatuses(t *testing.T) {
+	core, _, _, _ := expiryTestCore(t, config.ExpiredUnpaidOn)
+	core.ProcessExpiredUnpaid()
+	if got := core.expiryRepo.(*fakeExpiryRepo).paidArg; !slices.Equal(got, []int{17}) {
+		t.Fatalf("paid statuses = %v, want [17]", got)
+	}
+}
+
 func TestProcessExpiredUnpaid_ReadErrorQueuesNothing(t *testing.T) {
 	core, q, _, _ := expiryTestCore(t, config.ExpiredUnpaidOn)
 	core.expiryRepo = &fakeExpiryRepo{err: errors.New("no column")}
@@ -166,6 +198,8 @@ func TestProcessNotifyJob_ExpiredUnpaid(t *testing.T) {
 	tests := []struct {
 		name       string
 		current    int
+		everPaid   bool
+		historyErr error
 		resp       *entity.NotifyResponse
 		wantCalls  int
 		wantState  string
@@ -174,6 +208,10 @@ func TestProcessNotifyJob_ExpiredUnpaid(t *testing.T) {
 		{name: "still unpaid: sent", current: 2,
 			resp: &entity.NotifyResponse{HTTPCode: 200, Status: "sent"}, wantCalls: 1, wantState: entity.NotifyDone},
 		{name: "paid meanwhile: dropped unsent", current: 17, wantState: entity.NotifyFailed},
+		{name: "paid meanwhile, back in an awaiting status: dropped unsent", current: 5, everPaid: true,
+			wantState: entity.NotifyFailed},
+		{name: "history unreadable: dropped unsent", current: 2, historyErr: errors.New("mysql down"),
+			wantState: entity.NotifyFailed},
 		{name: "given up: order not canceled directly", current: 2,
 			resp: &entity.NotifyResponse{HTTPCode: 422}, wantCalls: 1, wantState: entity.NotifyFailed},
 		{name: "duplicate: order not canceled directly", current: 2,
@@ -185,6 +223,10 @@ func TestProcessNotifyJob_ExpiredUnpaid(t *testing.T) {
 			n.resp = tt.resp
 			repo.order.StatusId = tt.current
 			core.ProcessExpiredUnpaid()
+			// History is written after the enqueue: the payment lands while the job waits.
+			fr := core.expiryRepo.(*fakeExpiryRepo)
+			fr.everPaid = map[int64]bool{1: tt.everPaid}
+			fr.historyErr = tt.historyErr
 			core.processNotifyQueue()
 
 			job := onlyJob(t, q)

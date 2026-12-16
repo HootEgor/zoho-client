@@ -293,17 +293,20 @@ so a late letter cannot leave the order on an older status. Dry-run neither queu
 | `payment_codes` | — | `oc_order.payment_code` of a bank transfer (`filterit.0` on .com) |
 | `days` | `7` | Age of `oc_order.proforma_mail_sent_at` (written by the shop with the proforma letter) |
 | `awaiting_statuses` | — | The order counts as unpaid only while in one of these; must not hold the canceled status |
+| `paid_statuses` | — | An order that has ever been in one of these (`oc_order_history`) is paid, whatever its status now; must not overlap `awaiting_statuses`. Empty: history not read |
 | `interval` | `3600` | Seconds between ticks |
 
 "Paid" is the order status: a manager records the transfer by moving the Sales Order on
-(«Оплачено, формування ТТН» → 17), which takes it out of `awaiting_statuses`. A held or paid
-`wf_payment_status` also counts. The age is computed by MySQL (`TIMESTAMPDIFF` against its own
+(«Оплачено, формування ТТН» → 17), which takes it out of `awaiting_statuses`. An order can come
+back to an awaiting status after that (17 → 5 on orders 18461 and 18524), so a `paid_statuses`
+entry anywhere in its history also counts, as does a held or paid `wf_payment_status`. The age is computed by MySQL (`TIMESTAMPDIFF` against its own
 `NOW()`), the clock the shop wrote the column with.
 
 A candidate is queued as `expired_unpaid` with `order_status_id` = `site.order_statuses.canceled`
 under the fixed key `timer-<order_id>-expired_unpaid`, so it is queued once per order whatever
 became of the job; the shop also sends this letter once per order. Before every attempt the
-worker re-reads the status and drops the job if the order left the awaiting statuses. Unlike the
+worker re-reads the status and the history and drops the job if the order left the awaiting
+statuses, has a paid status in its history, or the history cannot be read. Unlike the
 other letters the cancellation is never written directly when the shop fails: no letter, no
 cancellation. The service refuses to start on an invalid section, and the timer stays off when
 `proforma_mail_sent_at` is missing from `oc_order`.

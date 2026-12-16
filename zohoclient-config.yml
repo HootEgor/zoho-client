@@ -162,7 +162,10 @@ notify:
     mode: dry-run
     payment_codes: [filterit.0]
     days: 7
-    awaiting_statuses: [1, 2, 5, 19]
+    # 5 is not awaiting and 17 in the history means paid: orders 18461 and 18524 went 17 → 5 and
+    # stayed in 5 after shipping.
+    awaiting_statuses: [1, 2, 19]
+    paid_statuses: [17]
     interval: 3600
 # Certificates (T11a08660): oc_customer_certificate -> Zoho contact fields and attachments, the
 # manager's verdict back through api/notify/certificate (key: notify.key). Contact fields: T87c29085.
