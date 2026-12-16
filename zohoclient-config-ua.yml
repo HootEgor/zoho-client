@@ -169,7 +169,20 @@ zoho:
     # what it is for. Mapping it also means the phrase is now forwarded to the Tranzzo queue on a
     # webhook carrying it; the module ignores it as long as its capture list says otherwise.
     19: Рахунок виставлено
-    # INCOMPLETE. Any other status a manager can set in Zoho still needs a line here.
+    3: Відправлено
+    20: ТТН сформовано
+    # Not 7: a canceled status sends Tranzzo cancel:true, a refund. 13 is «Повернення платежу».
+    13: Повернення
+  # Zoho statuses with no OpenCart status of their own, folded into the nearest one. Together with
+  # the map this covers every «used» value of the Sales_Orders Status picklist (2026-12-16).
+  order_status_aliases:
+    Очікує відправки: 5
+    Отримано: 3
+    На відділенні: 3
+    На відділені 3 дні: 3
+    На відділені 5 днів: 3
+    # .com has its own status 28 with a customer letter; .ua has neither.
+    Доукомплектація: 2
   # All nine keys are required whatever the shop sells, because the keyword rules can produce any
   # of them; the five Polish ones are inert here. This shop reaches only the Nova Poshta values.
   post_types:

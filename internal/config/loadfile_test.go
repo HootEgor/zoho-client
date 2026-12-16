@@ -171,6 +171,50 @@ func TestPLStatusMapCoversTheZohoPicklist(t *testing.T) {
 	}
 }
 
+// Every «used» value of the Zoho Status picklist must resolve on the UA shop; an unlisted one is
+// dropped as "unknown status name" and the order keeps its status (T61569681). «Повернення» must
+// not land on the canceled status: that sends Tranzzo a cancel.
+func TestUAStatusMapCoversTheZohoPicklist(t *testing.T) {
+	path := filepath.Join("..", "..", "zohoclient-config-ua.yml")
+	if _, err := os.Stat(path); err != nil {
+		t.Skip("zohoclient-config-ua.yml not present")
+	}
+
+	c := &Config{}
+	if err := readForTest(path, c); err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	site, err := c.SiteSettings()
+	if err != nil {
+		t.Fatalf("SiteSettings() = %v", err)
+	}
+
+	for status, want := range map[string]int{
+		"Нове": 1,
+		"Опрацювання замовлення":   2,
+		"Рахунок виставлено":       19,
+		"Оплачено, формування ТТН": 17,
+		"Перевірка та збір":        5,
+		"Доукомплектація":          2,
+		"ТТН сформовано":           20,
+		"Очікує відправки":         5,
+		"Відправлено":              3,
+		"На відділенні":            3,
+		"На відділені 3 дні":       3,
+		"На відділені 5 днів":      3,
+		"Отримано":                 3,
+		"Відмінено":                site.StatusCanceled,
+		"Повернення":               13,
+	} {
+		if got := site.OrderStatusIdByName(status); got != want {
+			t.Errorf("OrderStatusIdByName(%q) = %d, want %d", status, got, want)
+		}
+	}
+	if site.OrderStatusIdByName("Повернення") == site.StatusCanceled {
+		t.Error("«Повернення» resolves to the canceled status")
+	}
+}
+
 // The UA shop's payment modules must each land on a «Форма оплати» value, and the cash register
 // feature must be on there: without it no UA order carries posId or FOP.
 func TestUAConfigCashRegisterAndPaymentForms(t *testing.T) {
