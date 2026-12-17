@@ -100,7 +100,7 @@ Defaults live in `config.DefaultSiteSettings()`, which is also what the tests bu
 |---|---|---|
 | `name` | `default` | Log tag identifying the shop (the `site=` field on every line) |
 | `log_file` | `zohoclient.log` | Log file inside the `-log` directory; **must differ per instance** |
-| `timezone` | `Europe/Warsaw` | OpenCart datetimes and the Zoho payment timestamp |
+| `timezone` | `Europe/Warsaw` | OpenCart datetimes and the Zoho payment timestamp; must equal the shop's `config_timezone`, since `date_added`/`date_modified` written to `oc_order` and `oc_order_history` are its wall clock |
 | `language_id` | `2` | `oc_product_description.language_id` to read product names from |
 | `lookback_days` | `30` | How far back the order poller looks at `date_modified` |
 | `batch_limit` | `10` | Max orders per poll of a single status |

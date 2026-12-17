@@ -81,6 +81,8 @@ type Zoho interface {
 	UpdateOrderItemRows(orderID string, rows []entity.OrderedItemPatch) (modifiedTime string, err error)
 	CreatePayment(payment entity.ZohoPayment) (string, error)
 	UpdatePaymentStatus(id, status string) error
+	// GetOrderPayments lists the Payments records of a Sales Order, oldest first.
+	GetOrderPayments(orderID string) ([]entity.ApiPayment, error)
 	FindFOPByCheckoutID(checkoutID string) (string, error)
 	UpdateOrderPos(orderID string, pos entity.ZohoOrderPos) (modifiedTime string, err error)
 
@@ -161,6 +163,10 @@ type Core struct {
 	notifySettings NotifySettings
 	notifyKick     chan struct{}
 
+	// paymentRechecks carries orders whose Payments list is to be read back from Zoho; see
+	// payment-recheck.go.
+	paymentRechecks chan paymentRecheck
+
 	// Certificate sync (certificates.enabled): shop certificates to Zoho contacts, and the
 	// manager's verdict back through the notify queue.
 	certRepo     CertificateRepository
@@ -209,6 +215,7 @@ func New(log *slog.Logger, conf config.Config, site *config.SiteSettings) *Core 
 		fillRate:        conf.ProdRepo.FillRate,
 		fillSem:         make(chan struct{}, 1),
 		fillMisses:      make(map[string]time.Time),
+		paymentRechecks: make(chan paymentRecheck, paymentRecheckBacklog),
 	}
 }
 
@@ -378,6 +385,7 @@ func (c *Core) Start() {
 	}
 
 	c.startNotifyWorker()
+	c.startPaymentRecheck()
 	c.startExpiredUnpaid()
 	c.startProductFill()
 

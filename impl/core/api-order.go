@@ -219,6 +219,7 @@ func (c *Core) UpdateOrder(orderDetails *entity.ApiOrder) error {
 			c.notifyTranzzo(log, orderId,
 				c.tranzzoOrderEvent(newStatusId, orderDetails.Status, orderDetails.ZohoID, orderParams.Total))
 		}
+		c.queuePaymentRecheck(log, orderId, orderDetails.ZohoID)
 		log.With(
 			slog.Int("status_from", previousStatusId),
 			slog.Int("status_to", newStatusId),
@@ -295,6 +296,7 @@ func (c *Core) UpdateOrder(orderDetails *entity.ApiOrder) error {
 		c.notifyTranzzo(log, orderId,
 			c.tranzzoOrderEvent(newStatusId, orderDetails.Status, orderDetails.ZohoID, newTotal))
 	}
+	c.queuePaymentRecheck(log, orderId, orderDetails.ZohoID)
 
 	log.With(
 		slog.String("sub_total", fmtCents(totals.ItemsTotal)),

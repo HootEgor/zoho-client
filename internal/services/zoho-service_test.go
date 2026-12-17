@@ -53,3 +53,51 @@ func TestReplacingRows(t *testing.T) {
 		})
 	}
 }
+
+// Search answers in no defined order; the list must come back oldest first, because the live
+// payment is picked as the last unsettled one. The records are order 200107's (T45a0c307).
+func TestDecodeOrderPayments_OldestFirst(t *testing.T) {
+	body := []byte(`{"data":[
+		{"id":"739178000076999943","Name":"Payments #order-739178000076991192","Status":"Оплачено","Sum":7857,"Currency":"UAH","Created_Time":"2026-12-16T13:23:51+02:00"},
+		{"id":"739178000076963283","Name":"Payment #200107","Status":"Скасовано","Sum":7965.45,"Currency":"UAH","Created_Time":"2026-12-15T22:50:50+02:00"},
+		{"id":"739178000076999753","Name":"Payments #order-739178000076991192","Status":"Скасовано","Sum":7857,"Currency":"UAH","Created_Time":"2026-12-16T11:12:52+02:00"},
+		{"id":"739178000076999300","Name":"Payments #order-739178000076991192","Status":"Скасовано","Sum":7965.45,"Currency":"UAH","Created_Time":"2026-12-16T09:47:21+02:00"}
+	]}`)
+
+	got, err := decodeOrderPayments(body, "739178000076991192")
+	if err != nil {
+		t.Fatalf("decodeOrderPayments() error = %v", err)
+	}
+	want := []string{"739178000076963283", "739178000076999300", "739178000076999753", "739178000076999943"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d payments, want %d", len(got), len(want))
+	}
+	for i, id := range want {
+		if got[i].ZohoID != id {
+			t.Errorf("payment %d = %s, want %s", i, got[i].ZohoID, id)
+		}
+		if got[i].OrderID != "739178000076991192" {
+			t.Errorf("payment %d order_id = %q", i, got[i].OrderID)
+		}
+	}
+	if last := got[3]; last.Status != "Оплачено" || last.Sum != 7857 {
+		t.Errorf("last payment = %+v", last)
+	}
+}
+
+// Within one second the id decides, compared as a number.
+func TestDecodeOrderPayments_SameSecondOrderedById(t *testing.T) {
+	body := []byte(`{"data":[
+		{"id":"739178000076999944","Created_Time":"2026-12-16T13:23:51+02:00"},
+		{"id":"99","Created_Time":"2026-12-16T13:23:51+02:00"},
+		{"id":"739178000076999943","Created_Time":"2026-12-16T13:23:51+02:00"}
+	]}`)
+	got, err := decodeOrderPayments(body, "1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{got[0].ZohoID, got[1].ZohoID, got[2].ZohoID}
+	if strings.Join(ids, ",") != "99,739178000076999943,739178000076999944" {
+		t.Errorf("order = %v", ids)
+	}
+}

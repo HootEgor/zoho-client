@@ -297,6 +297,11 @@ docs/                       # API documentation (apiv1.md, config.md)
   alongside `canceled`, `error`→`init`, which is where the module files a failed attempt itself).
   An unmapped picklist value writes **nothing**: an empty `wf_payment_status` reads as "no payment"
   to both sides, so blanking it would erase a state rather than report it.
+- The payments webhook does not report every change: a payment raised in Zoho is moved to
+  «Оплачено» without firing workflows, so `PaymentWebHook` stays silent (200106/200107,
+  T45a0c307). Every order webhook therefore queues a re-read of the Sales Order's Payments
+  (`impl/core/payment-recheck.go`, `ZohoService.GetOrderPayments`, oldest first) that runs through
+  the same `detectZohoPaymentTakeover`. It runs on a worker, not in the request (5s router timeout).
 - `wf_payment_id` then carries the *Zoho Payments record id* — a payment raised in Zoho has no
   Tranzzo transaction behind it, and the module only displays the column.
 - The takeover event is sent on **every** qualifying webhook, not once. The module's own UPDATE is
@@ -375,6 +380,12 @@ docs/                       # API documentation (apiv1.md, config.md)
   error level (→ bot) once per order and distinct error. Dry-run does not call ruleta.
 - «Форма оплати» comes from `zoho.payment_forms` (payment_code → picklist), set on create only:
   the update path clears it, like `Status`.
+
+**Time written to OpenCart**
+- OpenCart sets its MySQL session to the store's zone and writes `NOW()` there; this connection
+  stays UTC. `date_added`/`date_modified` written to `oc_order` and `oc_order_history` are
+  therefore `MySql.shopNow()` — the wall clock in `site.timezone`, passed as a string — or the
+  history in the admin sorts out of order (T45a0c307). Must match the shop's `config_timezone`.
 
 **Money Handling**
 - OpenCart stores prices in cents (int64)

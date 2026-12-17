@@ -230,6 +230,22 @@ func (s *MySql) Stats() string {
 	return ""
 }
 
+// shopNow is the current time as OpenCart's own columns hold it: the shop's wall clock
+// (site.timezone), with no zone. OpenCart sets its MySQL session to the store's offset and writes
+// NOW() there, while this connection keeps the server's UTC — a time.Time would be written as
+// UTC and land hours before the shop's own rows in oc_order_history (T45a0c307). A string is
+// stored verbatim, whatever the driver's loc.
+func (s *MySql) shopNow() string {
+	return shopTime(time.Now(), s.loc)
+}
+
+func shopTime(t time.Time, loc *time.Location) string {
+	if loc == nil {
+		loc = time.UTC
+	}
+	return t.In(loc).Format(time.DateTime)
+}
+
 func (s *MySql) GetNewOrders() ([]*entity.CheckoutParams, error) {
 	from := time.Now().AddDate(0, 0, -s.site.LookbackDays)
 
@@ -257,7 +273,7 @@ func (s *MySql) ChangeOrderStatus(orderId, orderStatusId int64, comment string) 
 		return err
 	}
 
-	dateModified := time.Now()
+	dateModified := s.shopNow()
 	_, err = stmt.Exec(dateModified, orderStatusId, orderId)
 	if err != nil {
 		return fmt.Errorf("update: %v", err)
@@ -287,7 +303,7 @@ func (s *MySql) ChangeOrderZohoId(orderId int64, zohoId string) error {
 		return err
 	}
 
-	dateModified := time.Now()
+	dateModified := s.shopNow()
 	_, err = stmt.Exec(dateModified, zohoId, orderId)
 	if err != nil {
 		return fmt.Errorf("update zoho_id: %w", err)
@@ -1085,7 +1101,7 @@ func (s *MySql) UpdateOrderWithTransaction(data OrderUpdateTransaction) error {
 	}
 
 	// Step 3: Update order.total (and optionally order_status_id) in the order table.
-	now := time.Now()
+	now := s.shopNow()
 	totalFloat := float64(data.OrderTotal) / 100
 
 	effectiveStatusId := orderStatusId

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -444,6 +445,74 @@ func (s *ZohoService) UpdatePaymentStatus(id, status string) error {
 	}
 
 	return nil
+}
+
+// GetOrderPayments returns the Payments records linked to a Sales Order through Sells, oldest
+// first. Search answers in no defined order, so the list is sorted by Created_Time and then by
+// id: Zoho ids grow with time and break a tie within one second.
+// Ref: https://www.zoho.com/crm/developer/docs/api/v8/search-records.html
+func (s *ZohoService) GetOrderPayments(orderID string) ([]entity.ApiPayment, error) {
+	if orderID == "" || strings.ContainsAny(orderID, `(),:\`) {
+		return nil, fmt.Errorf("sales order id %q is not searchable", orderID)
+	}
+	query := url.Values{
+		"criteria": {fmt.Sprintf("(Sells:equals:%s)", orderID)},
+		"fields":   {"Name,Status,Sum,Currency,Created_Time,Modified_Time"},
+	}
+	body, status, err := s.sendQuery(http.MethodGet, nil, query, "Payments", "search")
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNoContent {
+		return nil, nil
+	}
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("zoho api: %d %s: %s", status, http.StatusText(status), string(body))
+	}
+	return decodeOrderPayments(body, orderID)
+}
+
+func decodeOrderPayments(body []byte, orderID string) ([]entity.ApiPayment, error) {
+	var resp struct {
+		Data []struct {
+			ID           string  `json:"id"`
+			Name         string  `json:"Name"`
+			Status       string  `json:"Status"`
+			Sum          float64 `json:"Sum"`
+			Currency     string  `json:"Currency"`
+			CreatedTime  string  `json:"Created_Time"`
+			ModifiedTime string  `json:"Modified_Time"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("decode Payments search: %w", err)
+	}
+
+	payments := make([]entity.ApiPayment, 0, len(resp.Data))
+	for _, r := range resp.Data {
+		payments = append(payments, entity.ApiPayment{
+			ZohoID:       r.ID,
+			OrderID:      orderID,
+			Name:         r.Name,
+			Status:       r.Status,
+			Sum:          r.Sum,
+			Currency:     r.Currency,
+			CreatedTime:  r.CreatedTime,
+			ModifiedTime: r.ModifiedTime,
+		})
+	}
+	sort.SliceStable(payments, func(i, j int) bool {
+		ti, errI := time.Parse(time.RFC3339, payments[i].CreatedTime)
+		tj, errJ := time.Parse(time.RFC3339, payments[j].CreatedTime)
+		if errI == nil && errJ == nil && !ti.Equal(tj) {
+			return ti.Before(tj)
+		}
+		if len(payments[i].ZohoID) != len(payments[j].ZohoID) {
+			return len(payments[i].ZohoID) < len(payments[j].ZohoID)
+		}
+		return payments[i].ZohoID < payments[j].ZohoID
+	})
+	return payments, nil
 }
 
 // AddItemsToOrderB2B creates records in the custom "Goods" module linked to a B2B Deal.
